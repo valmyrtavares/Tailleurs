@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   X,
   Clock,
@@ -7,6 +7,9 @@ import {
   Shirt,
   Calendar,
   Lock,
+  Pencil,
+  Trash2,
+  Ban,
 } from 'lucide-react';
 import {
   STATUS_CONFIG,
@@ -16,6 +19,7 @@ import {
 import { formatDuration, formatTimestamp } from '../utils/queueScheduler';
 import PriorityApprovalBanner from './PriorityApprovalBanner';
 import TaskQueueOrderControl from './TaskQueueOrderControl';
+import TaskStatusControls from './TaskStatusControls';
 import TaskNotesSection from './TaskNotesSection';
 import TaskImageGallery from './TaskImageGallery';
 
@@ -25,10 +29,20 @@ export default function TaskDetailModal({
   currentUser,
   onClose,
   onUpdateStatus,
+  onOpenEdit,
+  onDeleteTask,
   onAddNote,
   onMoveToPosition,
   onReviewPriority,
 }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    setConfirmingDelete(false);
+    setDeleting(false);
+  }, [task?.id]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -52,6 +66,17 @@ export default function TaskDetailModal({
 
   const title = task.garmentTypeName || task.procedureName || 'Detalhes da tarefa';
 
+  async function handleConfirmDelete() {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await onDeleteTask(task.id);
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-[2px] sm:items-center sm:p-4"
@@ -69,12 +94,15 @@ export default function TaskDetailModal({
         {/* Cabeçalho */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
-                Fila #{queuePos}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white"
+                title="Número único fixo da tarefa"
+              >
+                ID #{task.code}
               </span>
-              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
-                OS {task.code}
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-700">
+                Fila {queuePos}º
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${currentStatus.badgeBg}`}
@@ -111,9 +139,48 @@ export default function TaskDetailModal({
           </button>
         </div>
 
+        {/* Barra Editar / Excluir (somente Alfaiate e Gerente) */}
+        {canManageTask && (
+          <div className="flex items-center justify-end gap-2 border-b border-slate-100 bg-slate-50/80 px-5 py-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenEdit(task)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-100"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar tarefa
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir
+            </button>
+          </div>
+        )}
+
         {/* Conteúdo rolável */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Banner de Prioridade e Aprovação */}
+          {/* Banner de Recusa (visível para todos quando Recusado) */}
+          {task.status === 'recusado' && task.rejectionReason && (
+            <div className="rounded-2xl border border-purple-300 bg-purple-50 p-3.5">
+              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-purple-900">
+                <Ban className="h-4 w-4 text-purple-700" />
+                Tarefa recusada
+              </p>
+              <p className="mt-1 text-sm font-semibold text-purple-950">
+                {task.rejectionReason}
+              </p>
+              {task.rejectedBy && (
+                <p className="mt-1 text-[11px] font-medium text-purple-700">
+                  Recusada por {task.rejectedBy}
+                </p>
+              )}
+            </div>
+          )}
+
           <PriorityApprovalBanner
             task={task}
             currentUser={currentUser}
@@ -142,38 +209,10 @@ export default function TaskDetailModal({
             </div>
           )}
 
-          {/* Controle de Status + Reordenação (somente Alfaiate e Gerente) */}
+          {/* Controles de Status e Fila (Alfaiate / Gerente) */}
           {canManageTask ? (
             <>
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Alterar status da tarefa
-                </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {TASK_STATUS_ORDER.map((statusKey) => {
-                    const cfg = STATUS_CONFIG[statusKey];
-                    const isActive = task.status === statusKey;
-                    return (
-                      <button
-                        key={statusKey}
-                        type="button"
-                        onClick={() => onUpdateStatus(task.id, statusKey)}
-                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition-all active:scale-[0.97] ${
-                          isActive ? cfg.buttonActive : cfg.buttonIdle
-                        }`}
-                      >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            isActive ? 'bg-white' : cfg.dot
-                          }`}
-                        />
-                        {cfg.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
+              <TaskStatusControls task={task} onUpdateStatus={onUpdateStatus} />
               <TaskQueueOrderControl
                 task={task}
                 totalTasks={totalTasks}
@@ -184,7 +223,7 @@ export default function TaskDetailModal({
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-600">
               <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <span>
-                Modo visualização: apenas <strong>alfaiate</strong> ou <strong>gerente</strong> podem alterar o status ou a posição na fila.
+                Modo visualização: apenas <strong>alfaiate</strong> ou <strong>gerente</strong> podem editar, excluir, alterar status ou reordenar a fila.
               </span>
             </div>
           )}
@@ -231,6 +270,7 @@ export default function TaskDetailModal({
               {TASK_STATUS_ORDER.map((statusKey) => {
                 const cfg = STATUS_CONFIG[statusKey];
                 const ts = task.timestamps?.[statusKey];
+                if (statusKey === 'recusado' && !ts) return null;
                 return (
                   <div
                     key={statusKey}
@@ -251,13 +291,51 @@ export default function TaskDetailModal({
             </div>
           </div>
 
-          {/* Anotações fora do campo (máx. 50 chars + nome do agente) */}
           <TaskNotesSection task={task} onAddNote={onAddNote} />
-
-          {/* Imagens com zoom */}
           <TaskImageGallery images={task.images || []} />
         </div>
       </div>
+
+      {/* Popup de confirmação de exclusão */}
+      {confirmingDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4"
+          onClick={() => setConfirmingDelete(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 text-red-600">
+              <Trash2 className="h-5 w-5" />
+              <h3 className="text-base font-bold text-slate-900">
+                Excluir tarefa ID #{task.code}?
+              </h3>
+            </div>
+            <p className="mt-2 text-sm text-slate-600">
+              Essa ação remove a tarefa <strong>{title}</strong> da fila e exclui as fotos anexadas. O registro ficará salvo no histórico.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmingDelete(false)}
+                className="flex-1 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="flex-1 rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleting ? 'Excluindo...' : 'Sim, excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

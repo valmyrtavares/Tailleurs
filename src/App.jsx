@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Plus,
   LogOut,
+  History,
 } from 'lucide-react';
 import {
   STATUS_CONFIG,
@@ -21,23 +22,30 @@ import LoginScreen from './components/LoginScreen';
 import DaySection from './components/DaySection';
 import TaskDetailModal from './components/TaskDetailModal';
 import NewTaskModal from './components/NewTaskModal';
+import EditTaskModal from './components/EditTaskModal';
+import ActivityLogModal from './components/ActivityLogModal';
 
 export default function App() {
   const { user, authLoading, login, register, logout } = useAuth();
   const {
     tasks,
     garmentTypes,
+    activityLogs,
     syncState,
     syncError,
     createTask,
     updateStatus,
+    editTask,
+    deleteTask,
     addNote,
     moveTaskToPosition,
     reviewPriority,
   } = useTasksBoard(user);
 
   const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [editingTask, setEditingTask] = useState(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
 
   const allScheduledDays = useMemo(() => scheduleTasksByDay(tasks), [tasks]);
@@ -101,7 +109,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <div
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold ${
                   syncState === 'online'
@@ -119,14 +127,17 @@ export default function App() {
                 ) : (
                   <CloudOff className="h-3.5 w-3.5" />
                 )}
-                <span className="hidden sm:inline">
-                  {syncState === 'online'
-                    ? 'Firebase'
-                    : syncState === 'connecting'
-                    ? 'Conectando'
-                    : 'Offline'}
-                </span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(true)}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                title="Ver histórico de movimentações"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Histórico</span>
+              </button>
 
               <button
                 type="button"
@@ -260,9 +271,24 @@ export default function App() {
         currentUser={user}
         onClose={() => setSelectedTaskId(null)}
         onUpdateStatus={updateStatus}
+        onOpenEdit={(taskToEdit) => setEditingTask(taskToEdit)}
+        onDeleteTask={deleteTask}
         onAddNote={addNote}
         onMoveToPosition={moveTaskToPosition}
         onReviewPriority={reviewPriority}
+      />
+
+      <EditTaskModal
+        task={editingTask}
+        garmentTypes={garmentTypes}
+        onClose={() => setEditingTask(null)}
+        onSave={editTask}
+      />
+
+      <ActivityLogModal
+        isOpen={isHistoryOpen}
+        logs={activityLogs}
+        onClose={() => setIsHistoryOpen(false)}
       />
     </div>
   );

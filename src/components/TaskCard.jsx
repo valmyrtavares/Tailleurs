@@ -1,4 +1,4 @@
-import { Clock, AlertTriangle, Camera } from 'lucide-react';
+import { Clock, AlertTriangle, Camera, Ban } from 'lucide-react';
 import { PRIORITY_CONFIG, STATUS_CONFIG } from '../constants/workflow';
 import { formatDuration } from '../utils/queueScheduler';
 
@@ -16,7 +16,10 @@ export default function TaskCard({ task, onSelect }) {
   const priority = task.priority || 'normal';
   const priorityCfg = PRIORITY_CONFIG[priority] || PRIORITY_CONFIG.normal;
   const approvalStatus = task.priorityApproval?.status;
-  const showPriorityTag = priority !== 'normal' && approvalStatus !== 'recusado';
+  const showPriorityTag =
+    task.status !== 'recusado' &&
+    priority !== 'normal' &&
+    approvalStatus !== 'recusado';
   const hasImages = Array.isArray(task.images) && task.images.length > 0;
   const queuePos = task.queuePosition ?? task.queueOrder ?? 1;
 
@@ -26,43 +29,57 @@ export default function TaskCard({ task, onSelect }) {
       onClick={() => onSelect(task)}
       className={`group relative flex w-full flex-col justify-between rounded-xl border-2 p-3 text-left transition-all duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${status.cardBorder} ${status.cardBg}`}
     >
-      {/* Topo: Posição progressiva na fila + Procedimento(s) */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+      {/* Topo: ID único fixo + Posição na fila + Status */}
+      <div>
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1">
             <span
-              className="shrink-0 rounded-md bg-slate-900/90 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white"
-              title={`Posição ${queuePos} na fila (OS #${task.code})`}
+              className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
+              title="Número único fixo da tarefa"
             >
-              #{queuePos}
+              ID {task.code}
             </span>
-            <h3 className="truncate text-sm font-semibold leading-snug text-slate-900">
-              {getTaskTitle(task)}
-            </h3>
+            <span
+              className="rounded-md bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 ring-1 ring-slate-300/80"
+              title="Posição atual na fila"
+            >
+              Fila {queuePos}º
+            </span>
           </div>
-          {task.garmentTypeName && (
-            <p className="mt-0.5 truncate text-[11px] font-medium text-slate-600">
-              {task.garmentTypeName}
-            </p>
-          )}
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.dot}`}
+            title={status.label}
+          />
         </div>
-        <span
-          className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${status.dot}`}
-          title={status.label}
-        />
+
+        <h3 className="mt-1.5 truncate text-sm font-semibold leading-snug text-slate-900">
+          {getTaskTitle(task)}
+        </h3>
+        {task.garmentTypeName && (
+          <p className="truncate text-[11px] font-medium text-slate-600">
+            {task.garmentTypeName}
+          </p>
+        )}
       </div>
 
-      {/* Selo de prioridade quando aplicável */}
-      {showPriorityTag && (
-        <div className="mt-1.5 flex items-center gap-1">
-          <span
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${priorityCfg.badgeClass}`}
-          >
-            <AlertTriangle className="h-2.5 w-2.5" />
-            {priorityCfg.label}
-            {approvalStatus === 'pendente' ? ' · Pendente' : ''}
-          </span>
+      {/* Selo de Recusado ou Prioridade */}
+      {task.status === 'recusado' && task.rejectionReason ? (
+        <div className="mt-1.5 flex items-center gap-1 rounded-md border border-purple-300 bg-purple-100/90 px-1.5 py-0.5 text-[10px] font-bold text-purple-900">
+          <Ban className="h-2.5 w-2.5 shrink-0" />
+          <span className="truncate">{task.rejectionReason}</span>
         </div>
+      ) : (
+        showPriorityTag && (
+          <div className="mt-1.5 flex items-center gap-1">
+            <span
+              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${priorityCfg.badgeClass}`}
+            >
+              <AlertTriangle className="h-2.5 w-2.5" />
+              {priorityCfg.label}
+              {approvalStatus === 'pendente' ? ' · Pendente' : ''}
+            </span>
+          </div>
+        )
       )}
 
       {/* Base: Solicitante + Foto + Tempo total */}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   PRIORITY_CONFIG,
+  STATUS_CONFIG,
   canReviewPriority,
 } from '../constants/workflow';
 import {
@@ -8,9 +9,13 @@ import {
   appendTaskNoteInFirebase,
   createTaskInFirebase,
   deleteTaskImagesBatchFirebase,
+  deleteTaskInFirebase,
+  getNextUniqueTaskCode,
   isFirebaseConfigured,
+  logActivityInFirebase,
   reorderTaskQueueInFirebase,
   reviewTaskPriorityInFirebase,
+  subscribeToActivityLogs,
   subscribeToGarmentTypes,
   subscribeToTasks,
   updateTaskInFirebase,
@@ -21,6 +26,7 @@ import { compressImageFile } from '../utils/imageCompressor';
 export function useTasksBoard(user) {
   const [tasks, setTasks] = useState([]);
   const [garmentTypes, setGarmentTypes] = useState([]);
+  const [activityLogs, setActivityLogs] = useState([]);
   const [syncState, setSyncState] = useState(
     isFirebaseConfigured ? 'connecting' : 'error'
   );
@@ -54,11 +60,29 @@ export function useTasksBoard(user) {
       () => {}
     );
 
+    const unsubLogs = subscribeToActivityLogs(
+      (remoteLogs) => setActivityLogs(remoteLogs),
+      () => {}
+    );
+
     return () => {
       unsubTasks();
       unsubGarments();
+      unsubLogs();
     };
   }, [user]);
+
+  function recordLog({ type, task, summary }) {
+    return logActivityInFirebase({
+      type,
+      taskId: task?.id || null,
+      taskCode: task?.code || null,
+      taskTitle: task?.garmentTypeName || task?.procedureName || 'Tarefa',
+      summary,
+      actorName: user?.name || 'Usuário',
+      actorRole: user?.role || 'vendedor',
+    });
+  }
 
   async function createTask(formData) {
     const sorted = [...tasks].sort(
@@ -69,7 +93,7 @@ export function useTasksBoard(user) {
       (max, t) => Math.max(max, parseInt(t.code, 10) || 0),
       0
     );
-    const nextCode = String(maxCodeNum + 1).padStart(3, '0');
+    const uniqueCode = await getNextUniqueTaskCode(maxCodeNum);
     const now = new Date().toISOString();
     const requiresApproval = Boolean(
       PRIORITY_CONFIG[formData.priority]?.requiresApproval
@@ -88,8 +112,8 @@ export function useTasksBoard(user) {
         ]
       : [];
 
-    const taskId = await createTaskInFirebase({
-      code: nextCode,
+    const taskPayload = {
+      code: uniqueCode,
       queueOrder: nextQueueOrder,
       garmentTypeId: formData.garmentTypeId,
       garmentTypeName: formData.garmentTypeName,
@@ -110,16 +134,20 @@ export function useTasksBoard(user) {
         reviewedRole: null,
         reviewedAt: null,
       },
+      rejectionReason: null,
+      rejectedBy: null,
       images: [],
       timestamps: {
         aguardando: now,
         em_execucao: null,
         pronto: null,
         retirado: null,
+        recusado: null,
       },
-    });
+    };
 
-    // Upload de imagens comprimidas no Storage (se houver)
+    const taskId = await createTaskInFirebase(taskPayload);
+
     if (Array.isArray(formData.imageFiles) && formData.imageFiles.length > 0) {
       const uploadedImages = [];
       for (const rawFile of formData.imageFiles) {
@@ -129,16 +157,25 @@ export function useTasksBoard(user) {
       }
       await updateTaskInFirebase(taskId, { images: uploadedImages });
     }
+
+    const procNames = formData.procedures.map((p) => p.name).join(', ');
+    await recordLog({
+      type: 'criado',
+      task: { id: taskId, ...taskPayload },
+      summary: `Nova tarefa adicionada na fila (#${nextQueueOrder}): ${procNames}.`,
+    });
   }
 
-  async function updateStatus(taskId, newStatus) {
+  async function updateStatus(taskId, newStatus, extra = {}) {
     if (!canReviewPriority(user?.role)) return;
     const current = tasks.find((t) => t.id === taskId);
-    if (!current || current.status === newStatus) return;
+    if (!current) return;
+    if (current.status === newStatus && newStatus !== 'recusado') return;
 
+    const now = new Date().toISOString();
     const updatedTimestamps = {
       ...(current.timestamps || {}),
-      [newStatus]: new Date().toISOString(),
+      [newStatus]: now,
     };
 
     const updates = {
@@ -146,23 +183,92 @@ export function useTasksBoard(user) {
       timestamps: updatedTimestamps,
     };
 
-    // Limpa imagens do Firebase Storage automaticamente ao marcar como Retirado
-    if (newStatus === 'retirado' && Array.isArray(current.images) && current.images.length > 0) {
+    if (newStatus === 'recusado') {
+      const reason = (extra.rejectionReason || '').trim();
+      if (!reason) return;
+      updates.rejectionReason = reason;
+      updates.rejectedBy = user.name;
+    } else if (current.status === 'recusado') {
+      updates.rejectionReason = null;
+      updates.rejectedBy = null;
+    }
+
+    if (
+      newStatus === 'retirado' &&
+      Array.isArray(current.images) &&
+      current.images.length > 0
+    ) {
       await deleteTaskImagesBatchFirebase(current.images);
       updates.images = [];
     }
 
     try {
       await updateTaskInFirebase(taskId, updates);
+      if (newStatus === 'recusado') {
+        await recordLog({
+          type: 'recusado',
+          task: current,
+          summary: `Tarefa recusada. Justificativa: "${updates.rejectionReason}".`,
+        });
+      } else {
+        const fromLabel = STATUS_CONFIG[current.status]?.label || current.status;
+        const toLabel = STATUS_CONFIG[newStatus]?.label || newStatus;
+        await recordLog({
+          type: 'status',
+          task: current,
+          summary: `Status alterado de ${fromLabel} para ${toLabel}.`,
+        });
+      }
     } catch (err) {
       console.error('[Tailleurs] Falha ao atualizar status:', err);
       setSyncError('Erro ao salvar alteração de status no Firebase.');
     }
   }
 
+  async function editTask(taskId, updates) {
+    if (!canReviewPriority(user?.role)) return;
+    const current = tasks.find((t) => t.id === taskId);
+    if (!current) return;
+
+    await updateTaskInFirebase(taskId, updates);
+    const procNames = (updates.procedures || []).map((p) => p.name).join(', ');
+    await recordLog({
+      type: 'editado',
+      task: { ...current, ...updates },
+      summary: `Tarefa editada (${updates.garmentTypeName}: ${procNames}; Alfaiate: ${updates.tailor}).`,
+    });
+  }
+
+  async function deleteTask(taskId) {
+    if (!canReviewPriority(user?.role)) return;
+    const current = tasks.find((t) => t.id === taskId);
+    if (!current) return;
+
+    if (Array.isArray(current.images) && current.images.length > 0) {
+      await deleteTaskImagesBatchFirebase(current.images);
+    }
+
+    await deleteTaskInFirebase(taskId);
+
+    const remaining = [...tasks]
+      .filter((t) => t.id !== taskId)
+      .sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0));
+
+    if (remaining.length > 0) {
+      await reorderTaskQueueInFirebase(remaining.map((t) => t.id));
+    }
+
+    await recordLog({
+      type: 'excluido',
+      task: current,
+      summary: `Tarefa excluída permanentemente da fila (solicitada por ${current.requester}).`,
+    });
+  }
+
   async function addNote(taskId, text) {
     const clean = (text || '').trim().slice(0, 50);
     if (!clean) return;
+    const current = tasks.find((t) => t.id === taskId);
 
     const noteEntry = {
       id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -174,6 +280,11 @@ export function useTasksBoard(user) {
 
     try {
       await appendTaskNoteInFirebase(taskId, noteEntry);
+      await recordLog({
+        type: 'comentario',
+        task: current,
+        summary: `Novo comentário: "${clean}"`,
+      });
     } catch (err) {
       console.error('[Tailleurs] Falha ao adicionar anotação:', err);
       setSyncError('Erro ao salvar anotação no Firebase.');
@@ -197,6 +308,11 @@ export function useTasksBoard(user) {
 
     try {
       await reorderTaskQueueInFirebase(reordered.map((t) => t.id));
+      await recordLog({
+        type: 'fila',
+        task: moved,
+        summary: `Posição na fila alterada de #${currentIndex + 1} para #${clampedIndex + 1}.`,
+      });
     } catch (err) {
       console.error('[Tailleurs] Falha ao reordenar fila:', err);
       setSyncError('Erro ao reordenar fila no Firebase.');
@@ -205,12 +321,22 @@ export function useTasksBoard(user) {
 
   async function reviewPriority(taskId, decision) {
     if (!canReviewPriority(user?.role)) return;
+    const current = tasks.find((t) => t.id === taskId);
 
     try {
       await reviewTaskPriorityInFirebase(taskId, {
         decision,
         reviewerName: user.name,
         reviewerRole: user.role,
+      });
+
+      await recordLog({
+        type: 'prioridade',
+        task: current,
+        summary:
+          decision === 'aprovado'
+            ? 'Pedido de prioridade aprovado.'
+            : 'Pedido de prioridade recusado (mantido na fila normal).',
       });
 
       if (decision === 'aprovado') {
@@ -233,10 +359,13 @@ export function useTasksBoard(user) {
   return {
     tasks,
     garmentTypes,
+    activityLogs,
     syncState,
     syncError,
     createTask,
     updateStatus,
+    editTask,
+    deleteTask,
     addNote,
     moveTaskToPosition,
     reviewPriority,

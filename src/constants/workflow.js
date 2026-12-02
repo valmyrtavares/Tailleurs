@@ -1,6 +1,12 @@
 export const DAILY_CAPACITY_MINUTES = 480; // 8 horas de trabalho por dia
 
-export const TASK_STATUS_ORDER = ['aguardando', 'em_execucao', 'pronto', 'retirado'];
+export const TASK_STATUS_ORDER = [
+  'aguardando',
+  'em_execucao',
+  'pronto',
+  'retirado',
+  'recusado',
+];
 
 export const STATUS_CONFIG = {
   aguardando: {
@@ -51,7 +57,26 @@ export const STATUS_CONFIG = {
     buttonActive: 'bg-blue-600 text-white border-blue-600 shadow-sm',
     buttonIdle: 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50',
   },
+  recusado: {
+    key: 'recusado',
+    label: 'Recusado',
+    shortLabel: 'Recusado',
+    cardBorder: 'border-purple-600',
+    cardBg: 'bg-purple-50/80 hover:bg-purple-50',
+    accentBar: 'bg-purple-600',
+    badgeBg: 'bg-purple-100 text-purple-900 border-purple-300',
+    dot: 'bg-purple-600',
+    buttonActive: 'bg-purple-700 text-white border-purple-700 shadow-sm',
+    buttonIdle: 'bg-white text-purple-800 border-purple-200 hover:bg-purple-50',
+  },
 };
+
+export const REJECTION_SUGGESTIONS = [
+  'Peça suja',
+  'Sem condições de trabalhar',
+  'Tecido danificado / rasgado',
+  'Falta de marcação / medida',
+];
 
 export const PRIORITY_ORDER = ['normal', 'urgente', 'passar_na_frente'];
 
@@ -83,6 +108,17 @@ export const PRIORITY_CONFIG = {
     buttonActive: 'bg-rose-600 text-white border-rose-600',
     buttonIdle: 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50',
   },
+};
+
+export const ACTIVITY_TYPES = {
+  criado: { label: 'Entrada', badge: 'bg-emerald-100 text-emerald-800' },
+  fila: { label: 'Fila', badge: 'bg-indigo-100 text-indigo-800' },
+  status: { label: 'Status', badge: 'bg-blue-100 text-blue-800' },
+  recusado: { label: 'Recusado', badge: 'bg-purple-100 text-purple-900' },
+  comentario: { label: 'Comentário', badge: 'bg-amber-100 text-amber-900' },
+  editado: { label: 'Editado', badge: 'bg-sky-100 text-sky-800' },
+  excluido: { label: 'Excluído', badge: 'bg-red-100 text-red-800' },
+  prioridade: { label: 'Prioridade', badge: 'bg-rose-100 text-rose-800' },
 };
 
 export const USER_ROLES = [
