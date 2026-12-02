@@ -8,6 +8,7 @@ import {
   orderBy,
   setDoc,
   updateDoc,
+  addDoc,
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -33,7 +34,7 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId
 );
 
-const app = isFirebaseConfigured
+export const app = isFirebaseConfigured
   ? getApps().length > 0
     ? getApp()
     : initializeApp(firebaseConfig)
@@ -46,8 +47,8 @@ function getTasksCollectionRef(siteId = CURRENT_SITE_ID) {
   return collection(db, 'sites', siteId, 'tasks');
 }
 
-function getProceduresCollectionRef(siteId = CURRENT_SITE_ID) {
-  return collection(db, 'sites', siteId, 'procedures');
+function getGarmentTypesCollectionRef(siteId = CURRENT_SITE_ID) {
+  return collection(db, 'sites', siteId, 'garment_types');
 }
 
 /**
@@ -78,15 +79,15 @@ export function subscribeToTasks(onData, onError, siteId = CURRENT_SITE_ID) {
 }
 
 /**
- * Escuta em tempo real o catálogo de procedimentos pré-configurados no Firestore.
+ * Escuta em tempo real o catálogo de tipos de peça e seus procedimentos no Firestore.
  */
-export function subscribeToProcedures(onData, onError, siteId = CURRENT_SITE_ID) {
+export function subscribeToGarmentTypes(onData, onError, siteId = CURRENT_SITE_ID) {
   if (!db) {
     onError?.(new Error('Firebase não configurado.'));
     return () => {};
   }
 
-  const q = query(getProceduresCollectionRef(siteId), orderBy('name', 'asc'));
+  const q = query(getGarmentTypesCollectionRef(siteId), orderBy('order', 'asc'));
 
   return onSnapshot(
     q,
@@ -98,10 +99,25 @@ export function subscribeToProcedures(onData, onError, siteId = CURRENT_SITE_ID)
       onData(items);
     },
     (err) => {
-      console.error('[Firebase] Erro ao escutar procedimentos:', err);
+      console.error('[Firebase] Erro ao escutar tipos de peças:', err);
       onError?.(err);
     }
   );
+}
+
+/**
+ * Cria uma nova tarefa na fila do Firestore.
+ */
+export async function createTaskInFirebase(taskData, siteId = CURRENT_SITE_ID) {
+  if (!db) throw new Error('Firebase não configurado.');
+  const now = new Date().toISOString();
+  const docRef = await addDoc(getTasksCollectionRef(siteId), {
+    ...taskData,
+    site_id: siteId,
+    created_at: now,
+    updated_at: now,
+  });
+  return docRef.id;
 }
 
 /**
@@ -118,7 +134,37 @@ export async function updateTaskInFirebase(taskId, updates, siteId = CURRENT_SIT
 }
 
 /**
- * Cria ou sobrescreve uma tarefa completa no Firestore.
+ * Aprova ou recusa um pedido de prioridade (Urgente / Passar na frente).
+ * Quando aprovado, opcionalmente reposiciona o queueOrder para a frente da fila de aguardando.
+ */
+export async function reviewTaskPriorityInFirebase(
+  taskId,
+  { decision, reviewerName, reviewerRole, newQueueOrder = null },
+  siteId = CURRENT_SITE_ID
+) {
+  if (!db) throw new Error('Firebase não configurado.');
+  const now = new Date().toISOString();
+  const payload = {
+    priorityApproval: {
+      status: decision, // 'aprovado' | 'recusado'
+      reviewedBy: reviewerName,
+      reviewedRole: reviewerRole,
+      reviewedAt: now,
+    },
+    updated_at: now,
+  };
+
+  if (decision === 'aprovado' && typeof newQueueOrder === 'number') {
+    payload.queueOrder = newQueueOrder;
+  }
+
+  const taskRef = doc(getTasksCollectionRef(siteId), taskId);
+  await updateDoc(taskRef, payload);
+  return true;
+}
+
+/**
+ * Salva (cria ou sobrescreve) uma tarefa completa no Firestore.
  */
 export async function saveTaskToFirebase(task, siteId = CURRENT_SITE_ID) {
   if (!db) throw new Error('Firebase não configurado.');

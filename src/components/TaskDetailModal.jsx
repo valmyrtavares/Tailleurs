@@ -12,8 +12,16 @@ import {
 } from 'lucide-react';
 import { STATUS_CONFIG, TASK_STATUS_ORDER } from '../constants/workflow';
 import { formatDuration, formatTimestamp } from '../utils/queueScheduler';
+import PriorityApprovalBanner from './PriorityApprovalBanner';
 
-export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdateNotes }) {
+export default function TaskDetailModal({
+  task,
+  currentUser,
+  onClose,
+  onUpdateStatus,
+  onUpdateNotes,
+  onReviewPriority,
+}) {
   const [notes, setNotes] = useState(task?.notes || '');
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
@@ -35,6 +43,14 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
 
   const currentStatus = STATUS_CONFIG[task.status] || STATUS_CONFIG.aguardando;
   const notesChanged = notes !== (task.notes || '');
+  const proceduresList =
+    Array.isArray(task.procedures) && task.procedures.length > 0
+      ? task.procedures
+      : task.procedureName
+      ? [{ id: 'legacy', name: task.procedureName, durationMinutes: task.durationMinutes }]
+      : [];
+
+  const title = task.garmentTypeName || task.procedureName || 'Detalhes da tarefa';
 
   async function handleSaveNotes() {
     if (!notesChanged) return;
@@ -85,7 +101,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
               id="task-modal-title"
               className="mt-2 text-lg font-bold leading-snug text-slate-900"
             >
-              {task.procedureName}
+              {title}
             </h2>
             {task.scheduledDayLabel && (
               <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
@@ -107,6 +123,35 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
 
         {/* Conteúdo rolável */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {/* Banner de Prioridade e Aprovação (Alfaiate / Gerente) */}
+          <PriorityApprovalBanner
+            task={task}
+            currentUser={currentUser}
+            onReviewPriority={onReviewPriority}
+          />
+
+          {/* Procedimentos selecionados */}
+          {proceduresList.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Procedimentos ({proceduresList.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {proceduresList.map((proc) => (
+                  <span
+                    key={proc.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-800"
+                  >
+                    <span>{proc.name}</span>
+                    <span className="font-mono text-[11px] font-medium text-slate-500">
+                      {formatDuration(proc.durationMinutes)}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Controle de Status */}
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -139,15 +184,17 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
 
           {/* Informações da peça e envolvidos */}
           <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:grid-cols-2">
-            <div className="flex items-start gap-2.5 sm:col-span-2">
-              <Shirt className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-              <div>
-                <p className="text-[11px] font-medium text-slate-500">Peça</p>
-                <p className="text-sm font-semibold text-slate-900">
-                  {task.garment || 'Peça não informada'}
-                </p>
+            {(task.garmentTypeName || task.garment) && (
+              <div className="flex items-start gap-2.5 sm:col-span-2">
+                <Shirt className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500">Peça</p>
+                  <p className="text-sm font-semibold text-slate-900">
+                    {task.garmentTypeName || task.garment}
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex items-start gap-2.5">
               <User className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
@@ -205,7 +252,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
                 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
               >
                 <FileText className="h-3.5 w-3.5" />
-                Anotações
+                Considerações / Anotações
               </label>
               {notesSaved && (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
@@ -218,7 +265,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Detalhes do ajuste, marcações de alfinete, observações para o alfaiate..."
+              placeholder="Detalhes do ajuste, marcações de alfinete, observações..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
             />
             {notesChanged && (
@@ -235,7 +282,7 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
             )}
           </div>
 
-          {/* Imagens (estrutura pronta para a próxima etapa) */}
+          {/* Imagens */}
           <div>
             <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <ImageIcon className="h-3.5 w-3.5" />
@@ -253,13 +300,10 @@ export default function TaskDetailModal({ task, onClose, onUpdateStatus, onUpdat
                 ))}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center">
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-4 text-center">
                 <ImageIcon className="h-5 w-5 text-slate-400" />
-                <p className="mt-1.5 text-xs font-medium text-slate-600">
+                <p className="mt-1 text-xs font-medium text-slate-600">
                   Nenhuma foto anexada a esta peça
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  Upload de fotos e exclusão automática pós-retirada na próxima etapa.
                 </p>
               </div>
             )}
