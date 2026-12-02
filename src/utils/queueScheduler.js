@@ -106,7 +106,8 @@ export function scheduleTasksByDay(
     tasks: [],
   };
 
-  for (const task of sorted) {
+  for (let i = 0; i < sorted.length; i += 1) {
+    const task = sorted[i];
     const duration = Number(task.durationMinutes) || 60;
 
     if (
@@ -126,6 +127,7 @@ export function scheduleTasksByDay(
 
     currentBucket.tasks.push({
       ...task,
+      queuePosition: i + 1,
       scheduledDateKey: currentBucket.dateKey,
       scheduledDayLabel: currentBucket.label,
     });

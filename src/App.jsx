@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Scissors,
   Cloud,
@@ -9,22 +9,14 @@ import {
   LogOut,
 } from 'lucide-react';
 import {
-  PRIORITY_CONFIG,
   STATUS_CONFIG,
   TASK_STATUS_ORDER,
   getRoleLabel,
 } from './constants/workflow';
 import { scheduleTasksByDay } from './utils/queueScheduler';
-import {
-  CURRENT_SITE_ID,
-  createTaskInFirebase,
-  isFirebaseConfigured,
-  reviewTaskPriorityInFirebase,
-  subscribeToGarmentTypes,
-  subscribeToTasks,
-  updateTaskInFirebase,
-} from './services/firebase';
+import { CURRENT_SITE_ID } from './services/firebase';
 import { useAuth } from './hooks/useAuth';
+import { useTasksBoard } from './hooks/useTasksBoard';
 import LoginScreen from './components/LoginScreen';
 import DaySection from './components/DaySection';
 import TaskDetailModal from './components/TaskDetailModal';
@@ -32,49 +24,21 @@ import NewTaskModal from './components/NewTaskModal';
 
 export default function App() {
   const { user, authLoading, login, register, logout } = useAuth();
-  const [tasks, setTasks] = useState([]);
-  const [garmentTypes, setGarmentTypes] = useState([]);
+  const {
+    tasks,
+    garmentTypes,
+    syncState,
+    syncError,
+    createTask,
+    updateStatus,
+    addNote,
+    moveTaskToPosition,
+    reviewPriority,
+  } = useTasksBoard(user);
+
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [syncState, setSyncState] = useState(
-    isFirebaseConfigured ? 'connecting' : 'error'
-  );
-  const [syncError, setSyncError] = useState(
-    isFirebaseConfigured
-      ? null
-      : 'Variáveis VITE_FIREBASE_* não configuradas no ambiente.'
-  );
-
-  useEffect(() => {
-    if (!isFirebaseConfigured || !user) return undefined;
-
-    const unsubTasks = subscribeToTasks(
-      (remoteTasks) => {
-        setTasks(remoteTasks);
-        setSyncState('online');
-        setSyncError(null);
-      },
-      (err) => {
-        setSyncState('error');
-        setSyncError(
-          err?.code === 'permission-denied'
-            ? `Permissão negada no Firestore para sites/${CURRENT_SITE_ID}/tasks.`
-            : 'Não foi possível conectar ao Firebase Firestore.'
-        );
-      }
-    );
-
-    const unsubGarments = subscribeToGarmentTypes(
-      (remoteGarments) => setGarmentTypes(remoteGarments),
-      () => {}
-    );
-
-    return () => {
-      unsubTasks();
-      unsubGarments();
-    };
-  }, [user]);
 
   const allScheduledDays = useMemo(() => scheduleTasksByDay(tasks), [tasks]);
 
@@ -106,108 +70,6 @@ export default function App() {
     return counts;
   }, [tasks]);
 
-  async function handleCreateTask(formData) {
-    const maxOrder = tasks.reduce(
-      (max, t) => Math.max(max, Number(t.queueOrder) || 0),
-      0
-    );
-    const maxCodeNum = tasks.reduce(
-      (max, t) => Math.max(max, parseInt(t.code, 10) || 0),
-      0
-    );
-    const nextCode = String(maxCodeNum + 1).padStart(3, '0');
-    const now = new Date().toISOString();
-    const requiresApproval = Boolean(
-      PRIORITY_CONFIG[formData.priority]?.requiresApproval
-    );
-
-    await createTaskInFirebase({
-      code: nextCode,
-      queueOrder: maxOrder + 1,
-      garmentTypeId: formData.garmentTypeId,
-      garmentTypeName: formData.garmentTypeName,
-      procedures: formData.procedures,
-      procedureName: formData.procedures[0]?.name || 'Ajuste',
-      durationMinutes: formData.durationMinutes,
-      requester: user.name,
-      requesterId: user.uid,
-      tailor: 'A definir',
-      status: 'aguardando',
-      notes: formData.notes,
-      priority: formData.priority,
-      dueDate: formData.dueDate,
-      priorityApproval: {
-        status: requiresApproval ? 'pendente' : 'nao_aplicavel',
-        reviewedBy: null,
-        reviewedRole: null,
-        reviewedAt: null,
-      },
-      images: [],
-      timestamps: {
-        aguardando: now,
-        em_execucao: null,
-        pronto: null,
-        retirado: null,
-      },
-    });
-  }
-
-  async function handleUpdateStatus(taskId, newStatus) {
-    const current = tasks.find((t) => t.id === taskId);
-    if (!current || current.status === newStatus) return;
-
-    const updatedTimestamps = {
-      ...(current.timestamps || {}),
-      [newStatus]: new Date().toISOString(),
-    };
-
-    try {
-      await updateTaskInFirebase(taskId, {
-        status: newStatus,
-        timestamps: updatedTimestamps,
-      });
-    } catch (err) {
-      console.error('[Tailleurs] Falha ao atualizar status:', err);
-      setSyncError('Erro ao salvar alteração de status no Firebase.');
-    }
-  }
-
-  async function handleUpdateNotes(taskId, newNotes) {
-    try {
-      await updateTaskInFirebase(taskId, { notes: newNotes });
-    } catch (err) {
-      console.error('[Tailleurs] Falha ao salvar anotações:', err);
-      setSyncError('Erro ao salvar anotações no Firebase.');
-    }
-  }
-
-  async function handleReviewPriority(taskId, decision) {
-    let newQueueOrder = null;
-    if (decision === 'aprovado') {
-      const waitingTasks = tasks.filter(
-        (t) => t.status === 'aguardando' && t.id !== taskId
-      );
-      if (waitingTasks.length > 0) {
-        const minWaitingOrder = Math.min(
-          ...waitingTasks.map((t) => Number(t.queueOrder) || 0)
-        );
-        newQueueOrder = minWaitingOrder - 0.5;
-      }
-    }
-
-    try {
-      await reviewTaskPriorityInFirebase(taskId, {
-        decision,
-        reviewerName: user.name,
-        reviewerRole: user.role,
-        newQueueOrder,
-      });
-    } catch (err) {
-      console.error('[Tailleurs] Falha ao avaliar prioridade:', err);
-      setSyncError('Erro ao salvar avaliação de prioridade no Firebase.');
-    }
-  }
-
   if (authLoading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-100">
@@ -222,7 +84,6 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-slate-100 pb-24">
-      {/* Cabeçalho fixo mobile-first */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto max-w-3xl px-3.5 py-3 sm:px-5">
           <div className="flex items-center justify-between gap-2">
@@ -288,7 +149,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Filtros rápidos por status */}
           <div className="-mx-3.5 mt-3 flex gap-1.5 overflow-x-auto px-3.5 pb-0.5 sm:mx-0 sm:px-0">
             <button
               type="button"
@@ -325,7 +185,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Conteúdo principal */}
       <main className="mx-auto max-w-3xl space-y-4 px-3.5 pt-4 sm:px-5">
         {syncError && (
           <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-medium text-red-800">
@@ -378,7 +237,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Botão flutuante mobile-first para novo pedido */}
       <button
         type="button"
         onClick={() => setIsNewTaskOpen(true)}
@@ -388,23 +246,23 @@ export default function App() {
         Novo pedido
       </button>
 
-      {/* Formulário de novo pedido */}
       <NewTaskModal
         isOpen={isNewTaskOpen}
         garmentTypes={garmentTypes}
         currentUser={user}
         onClose={() => setIsNewTaskOpen(false)}
-        onSubmit={handleCreateTask}
+        onSubmit={createTask}
       />
 
-      {/* Popup de detalhes da tarefa */}
       <TaskDetailModal
         task={selectedTask}
+        totalTasks={tasks.length}
         currentUser={user}
         onClose={() => setSelectedTaskId(null)}
-        onUpdateStatus={handleUpdateStatus}
-        onUpdateNotes={handleUpdateNotes}
-        onReviewPriority={handleReviewPriority}
+        onUpdateStatus={updateStatus}
+        onAddNote={addNote}
+        onMoveToPosition={moveTaskToPosition}
+        onReviewPriority={reviewPriority}
       />
     </div>
   );

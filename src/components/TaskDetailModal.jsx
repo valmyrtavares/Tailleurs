@@ -1,36 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   X,
   Clock,
   User,
   Scissors,
   Shirt,
-  FileText,
-  Image as ImageIcon,
   Calendar,
-  Check,
+  Lock,
 } from 'lucide-react';
-import { STATUS_CONFIG, TASK_STATUS_ORDER } from '../constants/workflow';
+import {
+  STATUS_CONFIG,
+  TASK_STATUS_ORDER,
+  canReviewPriority,
+} from '../constants/workflow';
 import { formatDuration, formatTimestamp } from '../utils/queueScheduler';
 import PriorityApprovalBanner from './PriorityApprovalBanner';
+import TaskQueueOrderControl from './TaskQueueOrderControl';
+import TaskNotesSection from './TaskNotesSection';
+import TaskImageGallery from './TaskImageGallery';
 
 export default function TaskDetailModal({
   task,
+  totalTasks,
   currentUser,
   onClose,
   onUpdateStatus,
-  onUpdateNotes,
+  onAddNote,
+  onMoveToPosition,
   onReviewPriority,
 }) {
-  const [notes, setNotes] = useState(task?.notes || '');
-  const [savingNotes, setSavingNotes] = useState(false);
-  const [notesSaved, setNotesSaved] = useState(false);
-
-  useEffect(() => {
-    setNotes(task?.notes || '');
-    setNotesSaved(false);
-  }, [task?.id, task?.notes]);
-
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -41,8 +39,10 @@ export default function TaskDetailModal({
 
   if (!task) return null;
 
+  const canManageTask = canReviewPriority(currentUser?.role);
   const currentStatus = STATUS_CONFIG[task.status] || STATUS_CONFIG.aguardando;
-  const notesChanged = notes !== (task.notes || '');
+  const queuePos = task.queuePosition ?? task.queueOrder ?? 1;
+
   const proceduresList =
     Array.isArray(task.procedures) && task.procedures.length > 0
       ? task.procedures
@@ -51,18 +51,6 @@ export default function TaskDetailModal({
       : [];
 
   const title = task.garmentTypeName || task.procedureName || 'Detalhes da tarefa';
-
-  async function handleSaveNotes() {
-    if (!notesChanged) return;
-    setSavingNotes(true);
-    try {
-      await onUpdateNotes(task.id, notes);
-      setNotesSaved(true);
-      setTimeout(() => setNotesSaved(false), 1800);
-    } finally {
-      setSavingNotes(false);
-    }
-  }
 
   return (
     <div
@@ -76,15 +64,17 @@ export default function TaskDetailModal({
         className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Faixa superior colorida conforme o status */}
         <div className={`h-2 w-full ${currentStatus.accentBar}`} />
 
-        {/* Cabeçalho do popup */}
+        {/* Cabeçalho */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
-                #{task.code}
+                Fila #{queuePos}
+              </span>
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                OS {task.code}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${currentStatus.badgeBg}`}
@@ -123,14 +113,14 @@ export default function TaskDetailModal({
 
         {/* Conteúdo rolável */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Banner de Prioridade e Aprovação (Alfaiate / Gerente) */}
+          {/* Banner de Prioridade e Aprovação */}
           <PriorityApprovalBanner
             task={task}
             currentUser={currentUser}
             onReviewPriority={onReviewPriority}
           />
 
-          {/* Procedimentos selecionados */}
+          {/* Procedimentos */}
           {proceduresList.length > 0 && (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -152,37 +142,54 @@ export default function TaskDetailModal({
             </div>
           )}
 
-          {/* Controle de Status */}
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Status da tarefa
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {TASK_STATUS_ORDER.map((statusKey) => {
-                const cfg = STATUS_CONFIG[statusKey];
-                const isActive = task.status === statusKey;
-                return (
-                  <button
-                    key={statusKey}
-                    type="button"
-                    onClick={() => onUpdateStatus(task.id, statusKey)}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition-all active:scale-[0.97] ${
-                      isActive ? cfg.buttonActive : cfg.buttonIdle
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        isActive ? 'bg-white' : cfg.dot
-                      }`}
-                    />
-                    {cfg.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Controle de Status + Reordenação (somente Alfaiate e Gerente) */}
+          {canManageTask ? (
+            <>
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Alterar status da tarefa
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {TASK_STATUS_ORDER.map((statusKey) => {
+                    const cfg = STATUS_CONFIG[statusKey];
+                    const isActive = task.status === statusKey;
+                    return (
+                      <button
+                        key={statusKey}
+                        type="button"
+                        onClick={() => onUpdateStatus(task.id, statusKey)}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition-all active:scale-[0.97] ${
+                          isActive ? cfg.buttonActive : cfg.buttonIdle
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            isActive ? 'bg-white' : cfg.dot
+                          }`}
+                        />
+                        {cfg.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {/* Informações da peça e envolvidos */}
+              <TaskQueueOrderControl
+                task={task}
+                totalTasks={totalTasks}
+                onMoveToPosition={onMoveToPosition}
+              />
+            </>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-600">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span>
+                Modo visualização: apenas <strong>alfaiate</strong> ou <strong>gerente</strong> podem alterar o status ou a posição na fila.
+              </span>
+            </div>
+          )}
+
+          {/* Resumo da peça e envolvidos */}
           <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:grid-cols-2">
             {(task.garmentTypeName || task.garment) && (
               <div className="flex items-start gap-2.5 sm:col-span-2">
@@ -215,7 +222,7 @@ export default function TaskDetailModal({
             </div>
           </div>
 
-          {/* Horários de cada fase */}
+          {/* Horários por fase */}
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
               Controle de horários por fase
@@ -244,70 +251,11 @@ export default function TaskDetailModal({
             </div>
           </div>
 
-          {/* Anotações */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label
-                htmlFor="task-notes"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Considerações / Anotações
-              </label>
-              {notesSaved && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
-                  <Check className="h-3.5 w-3.5" /> Salvo
-                </span>
-              )}
-            </div>
-            <textarea
-              id="task-notes"
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Detalhes do ajuste, marcações de alfinete, observações..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
-            />
-            {notesChanged && (
-              <div className="mt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleSaveNotes}
-                  disabled={savingNotes}
-                  className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
-                >
-                  {savingNotes ? 'Salvando...' : 'Salvar anotações'}
-                </button>
-              </div>
-            )}
-          </div>
+          {/* Anotações fora do campo (máx. 50 chars + nome do agente) */}
+          <TaskNotesSection task={task} onAddNote={onAddNote} />
 
-          {/* Imagens */}
-          <div>
-            <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <ImageIcon className="h-3.5 w-3.5" />
-              Imagens de referência
-            </p>
-            {task.images && task.images.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2">
-                {task.images.map((img, idx) => (
-                  <img
-                    key={img.url || idx}
-                    src={img.url}
-                    alt={`Referência ${idx + 1}`}
-                    className="h-24 w-full rounded-xl border border-slate-200 object-cover"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-4 text-center">
-                <ImageIcon className="h-5 w-5 text-slate-400" />
-                <p className="mt-1 text-xs font-medium text-slate-600">
-                  Nenhuma foto anexada a esta peça
-                </p>
-              </div>
-            )}
-          </div>
+          {/* Imagens com zoom */}
+          <TaskImageGallery images={task.images || []} />
         </div>
       </div>
     </div>

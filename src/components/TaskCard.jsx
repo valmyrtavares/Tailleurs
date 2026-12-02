@@ -1,4 +1,4 @@
-import { Clock, AlertTriangle } from 'lucide-react';
+import { Clock, AlertTriangle, Camera } from 'lucide-react';
 import { PRIORITY_CONFIG, STATUS_CONFIG } from '../constants/workflow';
 import { formatDuration } from '../utils/queueScheduler';
 
@@ -17,6 +17,8 @@ export default function TaskCard({ task, onSelect }) {
   const priorityCfg = PRIORITY_CONFIG[priority] || PRIORITY_CONFIG.normal;
   const approvalStatus = task.priorityApproval?.status;
   const showPriorityTag = priority !== 'normal' && approvalStatus !== 'recusado';
+  const hasImages = Array.isArray(task.images) && task.images.length > 0;
+  const queuePos = task.queuePosition ?? task.queueOrder ?? 1;
 
   return (
     <button
@@ -24,12 +26,15 @@ export default function TaskCard({ task, onSelect }) {
       onClick={() => onSelect(task)}
       className={`group relative flex w-full flex-col justify-between rounded-xl border-2 p-3 text-left transition-all duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${status.cardBorder} ${status.cardBg}`}
     >
-      {/* Topo: Número da ordem + Procedimento(s) */}
+      {/* Topo: Posição progressiva na fila + Procedimento(s) */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-baseline gap-1.5">
-            <span className="shrink-0 font-mono text-xs font-bold tracking-tight text-slate-500">
-              {task.code}
+          <div className="flex items-center gap-1.5">
+            <span
+              className="shrink-0 rounded-md bg-slate-900/90 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white"
+              title={`Posição ${queuePos} na fila (OS #${task.code})`}
+            >
+              #{queuePos}
             </span>
             <h3 className="truncate text-sm font-semibold leading-snug text-slate-900">
               {getTaskTitle(task)}
@@ -60,15 +65,25 @@ export default function TaskCard({ task, onSelect }) {
         </div>
       )}
 
-      {/* Base: Solicitante + Tempo total */}
-      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+      {/* Base: Solicitante + Foto + Tempo total */}
+      <div className="mt-2 flex items-center justify-between gap-1.5 text-xs">
         <span className="truncate font-medium text-slate-700">
           req <span className="font-semibold text-slate-900">{task.requester}</span>
         </span>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/80 px-1.5 py-0.5 font-medium text-slate-600 ring-1 ring-slate-200/80">
-          <Clock className="h-3 w-3 text-slate-400" />
-          {formatDuration(task.durationMinutes)}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {hasImages && (
+            <span
+              className="inline-flex items-center rounded-md bg-white/80 p-1 text-slate-500 ring-1 ring-slate-200/80"
+              title={`${task.images.length} foto(s)`}
+            >
+              <Camera className="h-3 w-3" />
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 rounded-md bg-white/80 px-1.5 py-0.5 font-medium text-slate-600 ring-1 ring-slate-200/80">
+            <Clock className="h-3 w-3 text-slate-400" />
+            {formatDuration(task.durationMinutes)}
+          </span>
+        </div>
       </div>
     </button>
   );

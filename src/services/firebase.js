@@ -9,6 +9,8 @@ import {
   setDoc,
   updateDoc,
   addDoc,
+  writeBatch,
+  arrayUnion,
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -51,9 +53,6 @@ function getGarmentTypesCollectionRef(siteId = CURRENT_SITE_ID) {
   return collection(db, 'sites', siteId, 'garment_types');
 }
 
-/**
- * Escuta em tempo real todas as tarefas da fila no Firestore.
- */
 export function subscribeToTasks(onData, onError, siteId = CURRENT_SITE_ID) {
   if (!db) {
     onError?.(new Error('Firebase não configurado. Verifique as variáveis VITE_FIREBASE_*.'));
@@ -78,9 +77,6 @@ export function subscribeToTasks(onData, onError, siteId = CURRENT_SITE_ID) {
   );
 }
 
-/**
- * Escuta em tempo real o catálogo de tipos de peça e seus procedimentos no Firestore.
- */
 export function subscribeToGarmentTypes(onData, onError, siteId = CURRENT_SITE_ID) {
   if (!db) {
     onError?.(new Error('Firebase não configurado.'));
@@ -105,9 +101,6 @@ export function subscribeToGarmentTypes(onData, onError, siteId = CURRENT_SITE_I
   );
 }
 
-/**
- * Cria uma nova tarefa na fila do Firestore.
- */
 export async function createTaskInFirebase(taskData, siteId = CURRENT_SITE_ID) {
   if (!db) throw new Error('Firebase não configurado.');
   const now = new Date().toISOString();
@@ -120,9 +113,6 @@ export async function createTaskInFirebase(taskData, siteId = CURRENT_SITE_ID) {
   return docRef.id;
 }
 
-/**
- * Atualiza status, horários de fase ou anotações de uma tarefa no Firestore.
- */
 export async function updateTaskInFirebase(taskId, updates, siteId = CURRENT_SITE_ID) {
   if (!db) throw new Error('Firebase não configurado.');
   const taskRef = doc(getTasksCollectionRef(siteId), taskId);
@@ -134,38 +124,58 @@ export async function updateTaskInFirebase(taskId, updates, siteId = CURRENT_SIT
 }
 
 /**
- * Aprova ou recusa um pedido de prioridade (Urgente / Passar na frente).
- * Quando aprovado, opcionalmente reposiciona o queueOrder para a frente da fila de aguardando.
+ * Adiciona uma nova anotação (máx. 50 chars) ao histórico da tarefa sem apagar anteriores.
  */
+export async function appendTaskNoteInFirebase(taskId, noteEntry, siteId = CURRENT_SITE_ID) {
+  if (!db) throw new Error('Firebase não configurado.');
+  const taskRef = doc(getTasksCollectionRef(siteId), taskId);
+  await updateDoc(taskRef, {
+    notesList: arrayUnion(noteEntry),
+    updated_at: new Date().toISOString(),
+  });
+  return true;
+}
+
+/**
+ * Renumera a fila inteira de forma atômica (1, 2, 3, ..., N) via writeBatch.
+ */
+export async function reorderTaskQueueInFirebase(orderedTaskIds, siteId = CURRENT_SITE_ID) {
+  if (!db) throw new Error('Firebase não configurado.');
+  const batch = writeBatch(db);
+  const now = new Date().toISOString();
+
+  orderedTaskIds.forEach((taskId, index) => {
+    const taskRef = doc(getTasksCollectionRef(siteId), taskId);
+    batch.update(taskRef, {
+      queueOrder: index + 1,
+      updated_at: now,
+    });
+  });
+
+  await batch.commit();
+  return true;
+}
+
 export async function reviewTaskPriorityInFirebase(
   taskId,
-  { decision, reviewerName, reviewerRole, newQueueOrder = null },
+  { decision, reviewerName, reviewerRole },
   siteId = CURRENT_SITE_ID
 ) {
   if (!db) throw new Error('Firebase não configurado.');
   const now = new Date().toISOString();
-  const payload = {
+  const taskRef = doc(getTasksCollectionRef(siteId), taskId);
+  await updateDoc(taskRef, {
     priorityApproval: {
-      status: decision, // 'aprovado' | 'recusado'
+      status: decision,
       reviewedBy: reviewerName,
       reviewedRole: reviewerRole,
       reviewedAt: now,
     },
     updated_at: now,
-  };
-
-  if (decision === 'aprovado' && typeof newQueueOrder === 'number') {
-    payload.queueOrder = newQueueOrder;
-  }
-
-  const taskRef = doc(getTasksCollectionRef(siteId), taskId);
-  await updateDoc(taskRef, payload);
+  });
   return true;
 }
 
-/**
- * Salva (cria ou sobrescreve) uma tarefa completa no Firestore.
- */
 export async function saveTaskToFirebase(task, siteId = CURRENT_SITE_ID) {
   if (!db) throw new Error('Firebase não configurado.');
   const taskRef = doc(getTasksCollectionRef(siteId), task.id);
@@ -181,9 +191,6 @@ export async function saveTaskToFirebase(task, siteId = CURRENT_SITE_ID) {
   return true;
 }
 
-/**
- * Upload de imagem de referência para uma tarefa (sites/<siteId>/tasks/<taskId>/...).
- */
 export async function uploadTaskImageFirebase(file, taskId, siteId = CURRENT_SITE_ID) {
   if (!storage) throw new Error('Firebase Storage não configurado.');
   const fileExt = file.name ? file.name.split('.').pop() : 'jpg';
@@ -199,11 +206,21 @@ export async function uploadTaskImageFirebase(file, taskId, siteId = CURRENT_SIT
   return { url, storagePath };
 }
 
-/**
- * Remove imagem do Storage (usado na limpeza quando o pedido for entregue/retirado).
- */
 export async function deleteTaskImageFirebase(storagePath) {
   if (!storage || !storagePath) return;
-  const storageRef = ref(storage, storagePath);
-  await deleteObject(storageRef);
+  try {
+    const storageRef = ref(storage, storagePath);
+    await deleteObject(storageRef);
+  } catch (err) {
+    console.warn('[Storage] Erro ao excluir imagem:', err?.message || err);
+  }
+}
+
+export async function deleteTaskImagesBatchFirebase(images = []) {
+  if (!Array.isArray(images) || images.length === 0) return;
+  await Promise.all(
+    images
+      .filter((img) => img?.storagePath)
+      .map((img) => deleteTaskImageFirebase(img.storagePath))
+  );
 }
