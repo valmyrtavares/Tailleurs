@@ -77,7 +77,7 @@ export function formatTimestamp(isoString) {
 export function scheduleTasksByDay(
   tasks,
   {
-    startDate = new Date(2026, 10, 30), // Segunda 30 nov 2026
+    startDate = new Date(),
     dailyCapacityMinutes = DAILY_CAPACITY_MINUTES,
     skipWeekends = true,
   } = {}
