@@ -89,11 +89,21 @@ export function useTasksBoard(user) {
       (a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0)
     );
     const nextQueueOrder = sorted.length + 1;
+    const customCode = (formData.customCode || '').trim();
+    if (customCode) {
+      const duplicate = tasks.some(
+        (t) => String(t.code || '').toLowerCase() === customCode.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(`Já existe um pedido com o ID "${customCode}". Escolha outro ID.`);
+      }
+    }
+
     const maxCodeNum = tasks.reduce(
       (max, t) => Math.max(max, parseInt(t.code, 10) || 0),
       0
     );
-    const uniqueCode = await getNextUniqueTaskCode(maxCodeNum);
+    const uniqueCode = customCode || (await getNextUniqueTaskCode(maxCodeNum));
     const now = new Date().toISOString();
     const requiresApproval = Boolean(
       PRIORITY_CONFIG[formData.priority]?.requiresApproval
@@ -235,16 +245,33 @@ export function useTasksBoard(user) {
     const current = tasks.find((t) => t.id === taskId);
     if (!current) return;
 
-    await updateTaskInFirebase(taskId, updates);
-    const itemsSummary = Array.isArray(updates.items) && updates.items.length > 0
-      ? updates.items
+    const nextCode = (updates.code || current.code || '').trim();
+    if (nextCode && nextCode.toLowerCase() !== String(current.code || '').toLowerCase()) {
+      const duplicate = tasks.some(
+        (t) =>
+          t.id !== taskId &&
+          String(t.code || '').toLowerCase() === nextCode.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(`Já existe outro pedido com o ID "${nextCode}".`);
+      }
+    }
+
+    const finalUpdates = { ...updates, code: nextCode || current.code };
+    await updateTaskInFirebase(taskId, finalUpdates);
+    const itemsSummary = Array.isArray(finalUpdates.items) && finalUpdates.items.length > 0
+      ? finalUpdates.items
           .map((it) => `${it.garmentTypeName} (${(it.procedures || []).map((p) => p.name).join(', ')})`)
           .join(' | ')
-      : (updates.procedures || []).map((p) => p.name).join(', ');
+      : (finalUpdates.procedures || []).map((p) => p.name).join(', ');
+    const codeChangeNote =
+      finalUpdates.code !== current.code
+        ? `ID #${current.code} → #${finalUpdates.code}; `
+        : '';
     await recordLog({
       type: 'editado',
-      task: { ...current, ...updates },
-      summary: `Tarefa editada (${itemsSummary}; Alfaiate: ${updates.tailor}).`,
+      task: { ...current, ...finalUpdates },
+      summary: `Tarefa editada (${codeChangeNote}${itemsSummary}; Alfaiate: ${finalUpdates.tailor}).`,
     });
   }
 

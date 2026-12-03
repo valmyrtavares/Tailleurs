@@ -151,11 +151,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={logout}
-                className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                title="Sair"
+                className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition active:scale-[0.97] hover:bg-red-100"
+                title="Sair da conta"
                 aria-label="Sair da conta"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sair</span>
               </button>
             </div>
           </div>

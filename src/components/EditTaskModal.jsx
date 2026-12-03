@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { X, Calendar, Scissors, Save, AlertTriangle } from 'lucide-react';
+import { X, Calendar, Scissors, Save, AlertTriangle, Hash } from 'lucide-react';
 import { PRIORITY_CONFIG, PRIORITY_ORDER } from '../constants/workflow';
 import { normalizeTaskItems, summarizeTaskItems } from '../utils/taskItems';
 import GarmentItemsBuilder from './GarmentItemsBuilder';
 
 export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
+  const [code, setCode] = useState('');
   const [items, setItems] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [tailor, setTailor] = useState('');
@@ -15,6 +16,7 @@ export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
 
   useEffect(() => {
     if (!task) return;
+    setCode(task.code || '');
     setItems(normalizeTaskItems(task));
     setActiveIndex(0);
     setTailor(task.tailor === 'A definir' ? '' : task.tailor || '');
@@ -40,11 +42,18 @@ export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
       return;
     }
 
+    const cleanCode = code.trim();
+    if (!cleanCode) {
+      setError('O ID do pedido não pode ficar vazio.');
+      return;
+    }
+
     setSaving(true);
     try {
       const summary = summarizeTaskItems(items);
       await onSave(task.id, {
         ...summary,
+        code: cleanCode,
         tailor: tailor.trim() || 'A definir',
         priority,
         dueDate: dueDate || null,
@@ -92,6 +101,28 @@ export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
               <span>{error}</span>
             </div>
           )}
+
+          <div>
+            <label
+              htmlFor="edit-task-code"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
+            >
+              <Hash className="h-3.5 w-3.5" />
+              ID do pedido
+            </label>
+            <input
+              id="edit-task-code"
+              type="text"
+              required
+              maxLength={20}
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setError('');
+              }}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
 
           <GarmentItemsBuilder
             items={items}

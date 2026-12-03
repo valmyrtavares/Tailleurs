@@ -6,6 +6,7 @@ import {
   Send,
   FileText,
   User,
+  Hash,
 } from 'lucide-react';
 import { PRIORITY_CONFIG, PRIORITY_ORDER } from '../constants/workflow';
 import { createEmptyGarmentItem, summarizeTaskItems } from '../utils/taskItems';
@@ -20,6 +21,7 @@ export default function NewTaskModal({
   onClose,
   onSubmit,
 }) {
+  const [customCode, setCustomCode] = useState('');
   const [items, setItems] = useState([createEmptyGarmentItem()]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [notes, setNotes] = useState('');
@@ -41,6 +43,7 @@ export default function NewTaskModal({
   if (!isOpen) return null;
 
   function resetForm() {
+    setCustomCode('');
     setItems([createEmptyGarmentItem()]);
     setActiveIndex(0);
     setNotes('');
@@ -81,6 +84,7 @@ export default function NewTaskModal({
       const summary = summarizeTaskItems(items);
       await onSubmit({
         ...summary,
+        customCode: customCode.trim(),
         notes: notes.trim().slice(0, MAX_NOTE_LENGTH),
         priority,
         dueDate: dueDate || null,
@@ -139,6 +143,29 @@ export default function NewTaskModal({
               <span>{error}</span>
             </div>
           )}
+
+          {/* ID do pedido opcional */}
+          <div>
+            <label
+              htmlFor="new-task-code"
+              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
+            >
+              <Hash className="h-3.5 w-3.5" />
+              ID do pedido (opcional)
+            </label>
+            <input
+              id="new-task-code"
+              type="text"
+              maxLength={20}
+              value={customCode}
+              onChange={(e) => {
+                setCustomCode(e.target.value);
+                setError('');
+              }}
+              placeholder="Deixe vazio para gerar automaticamente"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
 
           {/* 1. Múltiplas peças com accordion */}
           <GarmentItemsBuilder
