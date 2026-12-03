@@ -17,6 +17,7 @@ import {
   canReviewPriority,
 } from '../constants/workflow';
 import { formatDuration, formatTimestamp } from '../utils/queueScheduler';
+import { normalizeTaskItems } from '../utils/taskItems';
 import PriorityApprovalBanner from './PriorityApprovalBanner';
 import TaskQueueOrderControl from './TaskQueueOrderControl';
 import TaskStatusControls from './TaskStatusControls';
@@ -56,15 +57,12 @@ export default function TaskDetailModal({
   const canManageTask = canReviewPriority(currentUser?.role);
   const currentStatus = STATUS_CONFIG[task.status] || STATUS_CONFIG.aguardando;
   const queuePos = task.queuePosition ?? task.queueOrder ?? 1;
+  const items = normalizeTaskItems(task);
 
-  const proceduresList =
-    Array.isArray(task.procedures) && task.procedures.length > 0
-      ? task.procedures
-      : task.procedureName
-      ? [{ id: 'legacy', name: task.procedureName, durationMinutes: task.durationMinutes }]
-      : [];
-
-  const title = task.garmentTypeName || task.procedureName || 'Detalhes da tarefa';
+  const headerTitle =
+    items.length > 1
+      ? `${items.length} peças neste pedido`
+      : items[0]?.garmentTypeName || 'Detalhes da tarefa';
 
   async function handleConfirmDelete() {
     if (deleting) return;
@@ -119,7 +117,7 @@ export default function TaskDetailModal({
               id="task-modal-title"
               className="mt-2 text-lg font-bold leading-snug text-slate-900"
             >
-              {title}
+              {headerTitle}
             </h2>
             {task.scheduledDayLabel && (
               <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
@@ -163,7 +161,6 @@ export default function TaskDetailModal({
 
         {/* Conteúdo rolável */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Banner de Recusa (visível para todos quando Recusado) */}
           {task.status === 'recusado' && task.rejectionReason && (
             <div className="rounded-2xl border border-purple-300 bg-purple-50 p-3.5">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-purple-900">
@@ -187,27 +184,53 @@ export default function TaskDetailModal({
             onReviewPriority={onReviewPriority}
           />
 
-          {/* Procedimentos */}
-          {proceduresList.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Procedimentos ({proceduresList.length})
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {proceduresList.map((proc) => (
-                  <span
-                    key={proc.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-800"
-                  >
-                    <span>{proc.name}</span>
-                    <span className="font-mono text-[11px] font-medium text-slate-500">
-                      {formatDuration(proc.durationMinutes)}
+          {/* Peças separadas individualmente (sem misturar procedimentos) */}
+          <div className="space-y-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {items.length > 1
+                ? `Peças do pedido (${items.length})`
+                : 'Peça e procedimentos'}
+            </p>
+            {items.map((item, idx) => (
+              <div
+                key={item.id || idx}
+                className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {items.length > 1 && (
+                      <span className="shrink-0 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                        Peça {idx + 1}
+                      </span>
+                    )}
+                    <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
+                    <span className="truncate text-sm font-bold text-slate-900">
+                      {item.garmentTypeName}
                     </span>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-semibold text-slate-600">
+                    {formatDuration(item.durationMinutes)}
                   </span>
-                ))}
+                </div>
+
+                {item.procedures.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {item.procedures.map((proc) => (
+                      <span
+                        key={proc.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                      >
+                        <span>{proc.name}</span>
+                        <span className="font-mono text-[11px] font-medium text-slate-500">
+                          {formatDuration(proc.durationMinutes)}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            ))}
+          </div>
 
           {/* Controles de Status e Fila (Alfaiate / Gerente) */}
           {canManageTask ? (
@@ -223,25 +246,13 @@ export default function TaskDetailModal({
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-600">
               <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <span>
-                Modo visualização: apenas <strong>alfaiate</strong> ou <strong>gerente</strong> podem editar, excluir, alterar status ou reordenar a fila.
+                Apenas <strong>alfaiate</strong> ou <strong>gerente</strong> podem editar, excluir, alterar status ou reordenar a fila. Você pode adicionar novas anotações abaixo.
               </span>
             </div>
           )}
 
-          {/* Resumo da peça e envolvidos */}
+          {/* Envolvidos */}
           <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:grid-cols-2">
-            {(task.garmentTypeName || task.garment) && (
-              <div className="flex items-start gap-2.5 sm:col-span-2">
-                <Shirt className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                <div>
-                  <p className="text-[11px] font-medium text-slate-500">Peça</p>
-                  <p className="text-sm font-semibold text-slate-900">
-                    {task.garmentTypeName || task.garment}
-                  </p>
-                </div>
-              </div>
-            )}
-
             <div className="flex items-start gap-2.5">
               <User className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
               <div>
@@ -313,7 +324,7 @@ export default function TaskDetailModal({
               </h3>
             </div>
             <p className="mt-2 text-sm text-slate-600">
-              Essa ação remove a tarefa <strong>{title}</strong> da fila e exclui as fotos anexadas. O registro ficará salvo no histórico.
+              Essa ação remove a tarefa <strong>{headerTitle}</strong> da fila e exclui as fotos anexadas. O registro ficará salvo no histórico.
             </p>
             <div className="mt-5 flex gap-2">
               <button

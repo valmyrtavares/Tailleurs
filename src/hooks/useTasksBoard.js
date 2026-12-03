@@ -115,6 +115,7 @@ export function useTasksBoard(user) {
     const taskPayload = {
       code: uniqueCode,
       queueOrder: nextQueueOrder,
+      items: formData.items || [],
       garmentTypeId: formData.garmentTypeId,
       garmentTypeName: formData.garmentTypeName,
       procedures: formData.procedures,
@@ -158,11 +159,15 @@ export function useTasksBoard(user) {
       await updateTaskInFirebase(taskId, { images: uploadedImages });
     }
 
-    const procNames = formData.procedures.map((p) => p.name).join(', ');
+    const itemsSummary = Array.isArray(formData.items) && formData.items.length > 0
+      ? formData.items
+          .map((it) => `${it.garmentTypeName} (${(it.procedures || []).map((p) => p.name).join(', ')})`)
+          .join(' | ')
+      : formData.procedures.map((p) => p.name).join(', ');
     await recordLog({
       type: 'criado',
       task: { id: taskId, ...taskPayload },
-      summary: `Nova tarefa adicionada na fila (#${nextQueueOrder}): ${procNames}.`,
+      summary: `Nova tarefa adicionada na fila (#${nextQueueOrder}): ${itemsSummary}.`,
     });
   }
 
@@ -231,11 +236,15 @@ export function useTasksBoard(user) {
     if (!current) return;
 
     await updateTaskInFirebase(taskId, updates);
-    const procNames = (updates.procedures || []).map((p) => p.name).join(', ');
+    const itemsSummary = Array.isArray(updates.items) && updates.items.length > 0
+      ? updates.items
+          .map((it) => `${it.garmentTypeName} (${(it.procedures || []).map((p) => p.name).join(', ')})`)
+          .join(' | ')
+      : (updates.procedures || []).map((p) => p.name).join(', ');
     await recordLog({
       type: 'editado',
       task: { ...current, ...updates },
-      summary: `Tarefa editada (${updates.garmentTypeName}: ${procNames}; Alfaiate: ${updates.tailor}).`,
+      summary: `Tarefa editada (${itemsSummary}; Alfaiate: ${updates.tailor}).`,
     });
   }
 
@@ -279,7 +288,25 @@ export function useTasksBoard(user) {
     };
 
     try {
-      await appendTaskNoteInFirebase(taskId, noteEntry);
+      const hasNotesList =
+        Array.isArray(current?.notesList) && current.notesList.length > 0;
+      const legacyText = (current?.notes || '').trim().slice(0, 50);
+
+      if (!hasNotesList && legacyText) {
+        const originalEntry = {
+          id: 'note-original',
+          text: legacyText,
+          authorName: current.requester || 'Solicitante',
+          authorRole: 'vendedor',
+          createdAt: current.timestamps?.aguardando || current.created_at || null,
+        };
+        await updateTaskInFirebase(taskId, {
+          notesList: [originalEntry, noteEntry],
+        });
+      } else {
+        await appendTaskNoteInFirebase(taskId, noteEntry);
+      }
+
       await recordLog({
         type: 'comentario',
         task: current,

@@ -1,83 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
-import { X, Shirt, Clock, Calendar, Scissors, Save, AlertTriangle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Calendar, Scissors, Save, AlertTriangle } from 'lucide-react';
 import { PRIORITY_CONFIG, PRIORITY_ORDER } from '../constants/workflow';
-import { formatDuration } from '../utils/queueScheduler';
+import { normalizeTaskItems, summarizeTaskItems } from '../utils/taskItems';
+import GarmentItemsBuilder from './GarmentItemsBuilder';
 
 export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
-  const [selectedGarmentId, setSelectedGarmentId] = useState(task?.garmentTypeId || '');
-  const [selectedProcedures, setSelectedProcedures] = useState(task?.procedures || []);
-  const [tailor, setTailor] = useState(task?.tailor || '');
-  const [priority, setPriority] = useState(task?.priority || 'normal');
-  const [dueDate, setDueDate] = useState(task?.dueDate || '');
+  const [items, setItems] = useState([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [tailor, setTailor] = useState('');
+  const [priority, setPriority] = useState('normal');
+  const [dueDate, setDueDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!task) return;
-    setSelectedGarmentId(task.garmentTypeId || '');
-    setSelectedProcedures(Array.isArray(task.procedures) ? task.procedures : []);
+    setItems(normalizeTaskItems(task));
+    setActiveIndex(0);
     setTailor(task.tailor === 'A definir' ? '' : task.tailor || '');
     setPriority(task.priority || 'normal');
     setDueDate(task.dueDate || '');
     setError('');
   }, [task]);
 
-  const selectedGarment = useMemo(
-    () => garmentTypes.find((g) => g.id === selectedGarmentId) || null,
-    [garmentTypes, selectedGarmentId]
-  );
-
-  const availableProcedures = useMemo(() => {
-    if (!selectedGarment) return [];
-    const chosenIds = new Set(selectedProcedures.map((p) => p.id));
-    return (selectedGarment.procedures || []).filter((p) => !chosenIds.has(p.id));
-  }, [selectedGarment, selectedProcedures]);
-
-  const totalMinutes = useMemo(
-    () => selectedProcedures.reduce((acc, p) => acc + (Number(p.durationMinutes) || 0), 0),
-    [selectedProcedures]
-  );
-
   if (!task) return null;
-
-  function handleGarmentChange(newId) {
-    setSelectedGarmentId(newId);
-    setSelectedProcedures([]);
-    setError('');
-  }
-
-  function handleAddProcedure(procId) {
-    if (!procId || !selectedGarment) return;
-    const proc = (selectedGarment.procedures || []).find((p) => p.id === procId);
-    if (!proc || selectedProcedures.some((p) => p.id === proc.id)) return;
-    setSelectedProcedures((prev) => [...prev, proc]);
-  }
-
-  function handleRemoveProcedure(procId) {
-    setSelectedProcedures((prev) => prev.filter((p) => p.id !== procId));
-  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
 
-    if (!selectedGarment) {
-      setError('Selecione o tipo de peça.');
-      return;
-    }
-    if (selectedProcedures.length === 0) {
-      setError('Mantenha pelo menos um procedimento na tarefa.');
+    const invalidIdx = items.findIndex(
+      (item) => !item.garmentTypeId || (item.procedures || []).length === 0
+    );
+    if (invalidIdx !== -1) {
+      setActiveIndex(invalidIdx);
+      setError(
+        `Complete a Peça ${invalidIdx + 1} (tipo de peça e ao menos 1 procedimento) ou remova-a.`
+      );
       return;
     }
 
     setSaving(true);
     try {
+      const summary = summarizeTaskItems(items);
       await onSave(task.id, {
-        garmentTypeId: selectedGarment.id,
-        garmentTypeName: selectedGarment.name,
-        procedures: selectedProcedures,
-        procedureName: selectedProcedures[0]?.name || 'Ajuste',
-        durationMinutes: totalMinutes,
+        ...summary,
         tailor: tailor.trim() || 'A definir',
         priority,
         dueDate: dueDate || null,
@@ -126,74 +93,14 @@ export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
             </div>
           )}
 
-          <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <Shirt className="h-3.5 w-3.5" />
-              Tipo de peça
-            </label>
-            <select
-              value={selectedGarmentId}
-              onChange={(e) => handleGarmentChange(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-            >
-              <option value="">Selecione a peça...</option>
-              {garmentTypes.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {selectedGarment && (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5">
-              <select
-                value=""
-                onChange={(e) => handleAddProcedure(e.target.value)}
-                disabled={availableProcedures.length === 0}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-              >
-                <option value="">
-                  {availableProcedures.length > 0
-                    ? '+ Adicionar procedimento...'
-                    : 'Todos os procedimentos adicionados'}
-                </option>
-                {availableProcedures.map((proc) => (
-                  <option key={proc.id} value={proc.id}>
-                    {proc.name} ({formatDuration(proc.durationMinutes)})
-                  </option>
-                ))}
-              </select>
-
-              <div className="mt-3 flex flex-wrap gap-2">
-                {selectedProcedures.map((proc) => (
-                  <span
-                    key={proc.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1.5 text-xs font-semibold text-slate-800"
-                  >
-                    <span>{proc.name}</span>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      {formatDuration(proc.durationMinutes)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveProcedure(proc.id)}
-                      className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-red-100 hover:text-red-600"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              <div className="mt-3 flex justify-end border-t border-slate-200/80 pt-2">
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white">
-                  <Clock className="h-3.5 w-3.5" />
-                  Total: {formatDuration(totalMinutes)}
-                </span>
-              </div>
-            </div>
-          )}
+          <GarmentItemsBuilder
+            items={items}
+            activeIndex={activeIndex}
+            garmentTypes={garmentTypes}
+            onChangeItems={setItems}
+            onChangeActiveIndex={setActiveIndex}
+            onErrorClear={() => setError('')}
+          />
 
           <div>
             <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">

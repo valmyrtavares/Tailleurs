@@ -1,14 +1,15 @@
-import { Clock, AlertTriangle, Camera, Ban } from 'lucide-react';
+import { Clock, AlertTriangle, Camera, Ban, Layers } from 'lucide-react';
 import { PRIORITY_CONFIG, STATUS_CONFIG } from '../constants/workflow';
 import { formatDuration } from '../utils/queueScheduler';
+import { normalizeTaskItems } from '../utils/taskItems';
 
-function getTaskTitle(task) {
-  if (Array.isArray(task.procedures) && task.procedures.length > 0) {
-    const first = task.procedures[0].name;
-    const extra = task.procedures.length - 1;
+function getSingleItemTitle(item) {
+  if (Array.isArray(item.procedures) && item.procedures.length > 0) {
+    const first = item.procedures[0].name;
+    const extra = item.procedures.length - 1;
     return extra > 0 ? `${first} +${extra}` : first;
   }
-  return task.procedureName || 'Ajuste';
+  return item.garmentTypeName || 'Ajuste';
 }
 
 export default function TaskCard({ task, onSelect }) {
@@ -22,6 +23,8 @@ export default function TaskCard({ task, onSelect }) {
     approvalStatus !== 'recusado';
   const hasImages = Array.isArray(task.images) && task.images.length > 0;
   const queuePos = task.queuePosition ?? task.queueOrder ?? 1;
+  const items = normalizeTaskItems(task);
+  const isMultiPiece = items.length > 1;
 
   return (
     <button
@@ -52,13 +55,27 @@ export default function TaskCard({ task, onSelect }) {
           />
         </div>
 
-        <h3 className="mt-1.5 truncate text-sm font-semibold leading-snug text-slate-900">
-          {getTaskTitle(task)}
-        </h3>
-        {task.garmentTypeName && (
-          <p className="truncate text-[11px] font-medium text-slate-600">
-            {task.garmentTypeName}
-          </p>
+        {isMultiPiece ? (
+          <div className="mt-1.5 space-y-0.5">
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-900/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-800">
+              <Layers className="h-2.5 w-2.5" />
+              {items.length} peças
+            </span>
+            <p className="truncate text-xs font-semibold text-slate-900">
+              {items.map((it) => it.garmentTypeName).join(' · ')}
+            </p>
+          </div>
+        ) : (
+          <>
+            <h3 className="mt-1.5 truncate text-sm font-semibold leading-snug text-slate-900">
+              {getSingleItemTitle(items[0])}
+            </h3>
+            {items[0]?.garmentTypeName && (
+              <p className="truncate text-[11px] font-medium text-slate-600">
+                {items[0].garmentTypeName}
+              </p>
+            )}
+          </>
         )}
       </div>
 

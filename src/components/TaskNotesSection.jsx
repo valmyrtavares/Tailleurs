@@ -6,13 +6,20 @@ export const MAX_NOTE_LENGTH = 50;
 
 function normalizeNotes(task) {
   const list = Array.isArray(task?.notesList) ? [...task.notesList] : [];
-  if (list.length === 0 && task?.notes && task.notes.trim()) {
-    list.push({
-      id: 'legacy-note',
-      text: task.notes.trim().slice(0, MAX_NOTE_LENGTH),
-      authorName: task.requester || 'Solicitante',
-      createdAt: task.timestamps?.aguardando || task.created_at || null,
-    });
+  const legacyText = (task?.notes || '').trim().slice(0, MAX_NOTE_LENGTH);
+
+  if (legacyText) {
+    const alreadyPresent = list.some(
+      (item) => (item.text || '').trim() === legacyText
+    );
+    if (!alreadyPresent) {
+      list.unshift({
+        id: 'legacy-note',
+        text: legacyText,
+        authorName: task.requester || 'Solicitante',
+        createdAt: task.timestamps?.aguardando || task.created_at || null,
+      });
+    }
   }
   return list;
 }

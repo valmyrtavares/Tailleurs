@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   X,
-  Shirt,
-  Clock,
   AlertTriangle,
   Calendar,
   Send,
@@ -10,7 +8,8 @@ import {
   User,
 } from 'lucide-react';
 import { PRIORITY_CONFIG, PRIORITY_ORDER } from '../constants/workflow';
-import { formatDuration } from '../utils/queueScheduler';
+import { createEmptyGarmentItem, summarizeTaskItems } from '../utils/taskItems';
+import GarmentItemsBuilder from './GarmentItemsBuilder';
 import TaskImagePicker from './TaskImagePicker';
 import { MAX_NOTE_LENGTH } from './TaskNotesSection';
 
@@ -21,8 +20,8 @@ export default function NewTaskModal({
   onClose,
   onSubmit,
 }) {
-  const [selectedGarmentId, setSelectedGarmentId] = useState('');
-  const [selectedProcedures, setSelectedProcedures] = useState([]);
+  const [items, setItems] = useState([createEmptyGarmentItem()]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [notes, setNotes] = useState('');
   const [priority, setPriority] = useState('normal');
   const [dueDate, setDueDate] = useState('');
@@ -39,45 +38,11 @@ export default function NewTaskModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  const selectedGarment = useMemo(
-    () => garmentTypes.find((g) => g.id === selectedGarmentId) || null,
-    [garmentTypes, selectedGarmentId]
-  );
-
-  const availableProcedures = useMemo(() => {
-    if (!selectedGarment) return [];
-    const chosenIds = new Set(selectedProcedures.map((p) => p.id));
-    return (selectedGarment.procedures || []).filter((p) => !chosenIds.has(p.id));
-  }, [selectedGarment, selectedProcedures]);
-
-  const totalMinutes = useMemo(
-    () => selectedProcedures.reduce((acc, p) => acc + (Number(p.durationMinutes) || 0), 0),
-    [selectedProcedures]
-  );
-
   if (!isOpen) return null;
 
-  function handleGarmentChange(newGarmentId) {
-    setSelectedGarmentId(newGarmentId);
-    setSelectedProcedures([]);
-    setError('');
-  }
-
-  function handleAddProcedure(procedureId) {
-    if (!procedureId || !selectedGarment) return;
-    const proc = (selectedGarment.procedures || []).find((p) => p.id === procedureId);
-    if (!proc || selectedProcedures.some((item) => item.id === proc.id)) return;
-    setSelectedProcedures((prev) => [...prev, proc]);
-    setError('');
-  }
-
-  function handleRemoveProcedure(procedureId) {
-    setSelectedProcedures((prev) => prev.filter((item) => item.id !== procedureId));
-  }
-
   function resetForm() {
-    setSelectedGarmentId('');
-    setSelectedProcedures([]);
+    setItems([createEmptyGarmentItem()]);
+    setActiveIndex(0);
     setNotes('');
     setPriority('normal');
     setDueDate('');
@@ -85,18 +50,27 @@ export default function NewTaskModal({
     setError('');
   }
 
+  const allItemsValid =
+    items.length > 0 &&
+    items.every(
+      (item) => item.garmentTypeId && (item.procedures || []).length > 0
+    );
+
   async function handleFormSubmit(e) {
     e.preventDefault();
     setError('');
 
-    if (!selectedGarment) {
-      setError('Selecione o tipo de peça primeiro.');
+    const invalidIdx = items.findIndex(
+      (item) => !item.garmentTypeId || (item.procedures || []).length === 0
+    );
+    if (invalidIdx !== -1) {
+      setActiveIndex(invalidIdx);
+      setError(
+        `Complete a Peça ${invalidIdx + 1} (selecione o tipo de peça e ao menos 1 procedimento) ou remova-a.`
+      );
       return;
     }
-    if (selectedProcedures.length === 0) {
-      setError('Adicione pelo menos um procedimento para montar a tarefa.');
-      return;
-    }
+
     if (PRIORITY_CONFIG[priority]?.requiresApproval && !dueDate) {
       setError('Informe a data de entrega para pedidos urgentes ou passar na frente.');
       return;
@@ -104,11 +78,9 @@ export default function NewTaskModal({
 
     setSubmitting(true);
     try {
+      const summary = summarizeTaskItems(items);
       await onSubmit({
-        garmentTypeId: selectedGarment.id,
-        garmentTypeName: selectedGarment.name,
-        procedures: selectedProcedures,
-        durationMinutes: totalMinutes,
+        ...summary,
         notes: notes.trim().slice(0, MAX_NOTE_LENGTH),
         priority,
         dueDate: dueDate || null,
@@ -168,110 +140,20 @@ export default function NewTaskModal({
             </div>
           )}
 
-          {/* 1. Tipo de Peça */}
-          <div>
-            <label
-              htmlFor="garment-type-select"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
-            >
-              <Shirt className="h-3.5 w-3.5" />
-              1. Tipo de peça
-            </label>
-            <select
-              id="garment-type-select"
-              value={selectedGarmentId}
-              onChange={(e) => handleGarmentChange(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-            >
-              <option value="">Selecione a peça de roupa...</option>
-              {garmentTypes.map((garment) => (
-                <option key={garment.id} value={garment.id}>
-                  {garment.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* 1. Múltiplas peças com accordion */}
+          <GarmentItemsBuilder
+            items={items}
+            activeIndex={activeIndex}
+            garmentTypes={garmentTypes}
+            onChangeItems={setItems}
+            onChangeActiveIndex={setActiveIndex}
+            onErrorClear={() => setError('')}
+          />
 
-          {/* 2. Procedimentos com balões */}
-          {selectedGarment && (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                2. Procedimentos da peça
-              </p>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5">
-                  <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
-                  <span className="truncate text-sm font-semibold text-slate-900">
-                    {selectedGarment.name}
-                  </span>
-                </div>
-
-                <select
-                  aria-label="Selecionar procedimento"
-                  value=""
-                  onChange={(e) => handleAddProcedure(e.target.value)}
-                  disabled={availableProcedures.length === 0}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-                >
-                  <option value="">
-                    {availableProcedures.length > 0
-                      ? '+ Adicionar procedimento...'
-                      : 'Todos adicionados'}
-                  </option>
-                  {availableProcedures.map((proc) => (
-                    <option key={proc.id} value={proc.id}>
-                      {proc.name} ({formatDuration(proc.durationMinutes)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {selectedProcedures.length > 0 ? (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {selectedProcedures.map((proc) => (
-                    <span
-                      key={proc.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white py-1 pl-3 pr-1.5 text-xs font-semibold text-slate-800 shadow-2xs"
-                    >
-                      <span>{proc.name}</span>
-                      <span className="font-mono text-[11px] font-medium text-slate-500">
-                        {formatDuration(proc.durationMinutes)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveProcedure(proc.id)}
-                        className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-red-100 hover:text-red-600"
-                        aria-label={`Remover ${proc.name}`}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-2.5 text-xs text-slate-500">
-                  Escolha um ou mais procedimentos ao lado para montar os balões da tarefa.
-                </p>
-              )}
-
-              <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5 text-xs">
-                <span className="font-medium text-slate-600">
-                  {selectedProcedures.length}{' '}
-                  {selectedProcedures.length === 1 ? 'procedimento' : 'procedimentos'}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white">
-                  <Clock className="h-3.5 w-3.5" />
-                  Total: {formatDuration(totalMinutes)}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* 3. Prazo / Prioridade */}
+          {/* 2. Prazo / Prioridade */}
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              3. Prazo e prioridade
+              Prazo e prioridade
             </p>
             <div className="grid grid-cols-3 gap-2">
               {PRIORITY_ORDER.map((key) => {
@@ -317,7 +199,7 @@ export default function NewTaskModal({
             </div>
           </div>
 
-          {/* 4. Consideração inicial (máx. 50 chars) */}
+          {/* 3. Consideração inicial (máx. 50 chars) */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label
@@ -325,7 +207,7 @@ export default function NewTaskModal({
                 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500"
               >
                 <FileText className="h-3.5 w-3.5" />
-                4. Considerações (máx. {MAX_NOTE_LENGTH} chars)
+                Considerações (máx. {MAX_NOTE_LENGTH} chars)
               </label>
               <span className="font-mono text-[11px] font-medium text-slate-400">
                 {notes.length}/{MAX_NOTE_LENGTH}
@@ -342,13 +224,13 @@ export default function NewTaskModal({
             />
           </div>
 
-          {/* 5. Fotos da peça pelo celular */}
+          {/* 4. Fotos da peça pelo celular */}
           <TaskImagePicker files={imageFiles} onChange={setImageFiles} />
 
           <div className="pt-1 pb-2">
             <button
               type="submit"
-              disabled={submitting || !selectedGarment || selectedProcedures.length === 0}
+              disabled={submitting || !allItemsValid}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3.5 text-sm font-semibold text-white shadow-sm transition active:scale-[0.98] hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
