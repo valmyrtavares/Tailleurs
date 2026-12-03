@@ -1,11 +1,14 @@
 import { Shirt, Clock, X, Plus, Pencil, Trash2 } from 'lucide-react';
 import { formatDuration } from '../utils/queueScheduler';
-import { createEmptyGarmentItem } from '../utils/taskItems';
+import {
+  createEmptyGarmentItem,
+  formatGarmentLabel,
+} from '../utils/taskItems';
 
 /**
  * Construtor accordion de múltiplas peças para uma mesma tarefa.
- * Apenas 1 peça fica aberta por vez; ao adicionar nova peça, as anteriores
- * recolhem mostrando nome da peça, resumo de tempo e botão "Editar".
+ * Cada peça usa suas próprias cores, tipos (escolha única) e reparos (múltiplos balões).
+ * Ao adicionar nova peça, as anteriores recolhem exibindo nome + tipo + cor e botão "Editar".
  */
 export default function GarmentItemsBuilder({
   items,
@@ -38,8 +41,27 @@ export default function GarmentItemsBuilder({
       ...item,
       garmentTypeId: garmentId,
       garmentTypeName: found?.name || '',
+      subtypeName: '',
+      colorName: '',
+      colorHex: '',
       procedures: [],
       durationMinutes: 0,
+    }));
+  }
+
+  function handleSubtypeChange(index, subtypeName) {
+    updateItem(index, (item) => ({
+      ...item,
+      subtypeName: subtypeName || '',
+    }));
+  }
+
+  function handleColorChange(index, colorName, garment) {
+    const found = (garment?.colors || []).find((c) => c.name === colorName);
+    updateItem(index, (item) => ({
+      ...item,
+      colorName: found?.name || '',
+      colorHex: found?.hex || '',
     }));
   }
 
@@ -118,6 +140,8 @@ export default function GarmentItemsBuilder({
       {items.map((item, idx) => {
         const isOpen = idx === activeIndex;
         const garment = garmentTypes.find((g) => g.id === item.garmentTypeId) || null;
+        const garmentColors = Array.isArray(garment?.colors) ? garment.colors : [];
+        const garmentSubtypes = Array.isArray(garment?.subtypes) ? garment.subtypes : [];
         const chosenIds = new Set((item.procedures || []).map((p) => p.id));
         const availableProcedures = (garment?.procedures || []).filter(
           (p) => !chosenIds.has(p.id)
@@ -127,7 +151,7 @@ export default function GarmentItemsBuilder({
           0
         );
 
-        // Peça recolhida: mostra apenas nome da peça, resumo e botão Editar
+        // Peça recolhida: mostra nome + tipo + cor (ex.: Paletó Chanel Azul petróleo) + Editar
         if (!isOpen) {
           return (
             <div
@@ -136,16 +160,22 @@ export default function GarmentItemsBuilder({
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-md bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                  <span className="shrink-0 rounded-md bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
                     Peça {idx + 1}
                   </span>
+                  {item.colorHex && (
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full border border-slate-300"
+                      style={{ backgroundColor: item.colorHex }}
+                    />
+                  )}
                   <p className="truncate text-sm font-bold text-slate-900">
-                    {item.garmentTypeName || 'Peça não selecionada'}
+                    {item.garmentTypeId ? formatGarmentLabel(item) : 'Peça não selecionada'}
                   </p>
                 </div>
                 <p className="mt-0.5 text-[11px] font-medium text-slate-500">
                   {(item.procedures || []).length}{' '}
-                  {(item.procedures || []).length === 1 ? 'procedimento' : 'procedimentos'} ·{' '}
+                  {(item.procedures || []).length === 1 ? 'reparo' : 'reparos'} ·{' '}
                   {formatDuration(itemMinutes)}
                 </p>
               </div>
@@ -196,12 +226,13 @@ export default function GarmentItemsBuilder({
               )}
             </div>
 
+            {/* 1. Select da Peça */}
             <select
               value={item.garmentTypeId}
               onChange={(e) => handleGarmentChange(idx, e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
             >
-              <option value="">Selecione o tipo de peça...</option>
+              <option value="">Selecione a peça...</option>
               {garmentTypes.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -210,17 +241,62 @@ export default function GarmentItemsBuilder({
             </select>
 
             {garment && (
-              <div className="mt-2.5">
+              <div className="mt-2.5 space-y-2.5">
+                {/* 2. Tipo (único) e Cor (única) específicos desta peça */}
+                {(garmentSubtypes.length > 0 || garmentColors.length > 0) && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {garmentSubtypes.length > 0 && (
+                      <select
+                        aria-label={`Tipo de ${garment.name}`}
+                        value={item.subtypeName || ''}
+                        onChange={(e) => handleSubtypeChange(idx, e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
+                      >
+                        <option value="">Tipo (opcional)...</option>
+                        {garmentSubtypes.map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {garmentColors.length > 0 && (
+                      <select
+                        aria-label={`Cor de ${garment.name}`}
+                        value={item.colorName || ''}
+                        onChange={(e) => handleColorChange(idx, e.target.value, garment)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
+                      >
+                        <option value="">Cor (opcional)...</option>
+                        {garmentColors.map((c) => (
+                          <option key={c.id} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. Resumo da peça montada + Select de Reparos */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5">
-                    <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
+                    {item.colorHex ? (
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
+                        style={{ backgroundColor: item.colorHex }}
+                      />
+                    ) : (
+                      <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
+                    )}
                     <span className="truncate text-sm font-semibold text-slate-900">
-                      {garment.name}
+                      {formatGarmentLabel(item)}
                     </span>
                   </div>
 
                   <select
-                    aria-label={`Selecionar procedimento da peça ${idx + 1}`}
+                    aria-label={`Selecionar reparo da peça ${idx + 1}`}
                     value=""
                     onChange={(e) => handleAddProcedure(idx, e.target.value)}
                     disabled={availableProcedures.length === 0}
@@ -228,7 +304,7 @@ export default function GarmentItemsBuilder({
                   >
                     <option value="">
                       {availableProcedures.length > 0
-                        ? '+ Adicionar procedimento...'
+                        ? '+ Adicionar reparo...'
                         : 'Todos adicionados'}
                     </option>
                     {availableProcedures.map((proc) => (
@@ -239,8 +315,9 @@ export default function GarmentItemsBuilder({
                   </select>
                 </div>
 
+                {/* Balões dos reparos */}
                 {(item.procedures || []).length > 0 ? (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {item.procedures.map((proc) => (
                       <span
                         key={proc.id}
@@ -262,12 +339,12 @@ export default function GarmentItemsBuilder({
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-slate-500">
-                    Selecione um ou mais procedimentos para esta peça.
+                  <p className="text-xs text-slate-500">
+                    Selecione um ou mais reparos para esta peça.
                   </p>
                 )}
 
-                <div className="mt-2.5 flex justify-end text-[11px] font-semibold text-slate-600">
+                <div className="flex justify-end text-[11px] font-semibold text-slate-600">
                   Subtotal da peça: {formatDuration(itemMinutes)}
                 </div>
               </div>

@@ -4,7 +4,13 @@ import { PRIORITY_CONFIG, PRIORITY_ORDER } from '../constants/workflow';
 import { normalizeTaskItems, summarizeTaskItems } from '../utils/taskItems';
 import GarmentItemsBuilder from './GarmentItemsBuilder';
 
-export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
+export default function EditTaskModal({
+  task,
+  garmentTypes,
+  garmentColors = [],
+  onClose,
+  onSave,
+}) {
   const [code, setCode] = useState('');
   const [items, setItems] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -128,6 +134,7 @@ export default function EditTaskModal({ task, garmentTypes, onClose, onSave }) {
             items={items}
             activeIndex={activeIndex}
             garmentTypes={garmentTypes}
+            garmentColors={garmentColors}
             onChangeItems={setItems}
             onChangeActiveIndex={setActiveIndex}
             onErrorClear={() => setError('')}

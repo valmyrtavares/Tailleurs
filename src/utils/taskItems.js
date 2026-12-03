@@ -1,6 +1,6 @@
 /**
- * Utilitários para suportar múltiplas peças separadas dentro de uma mesma tarefa,
- * mantendo total retrocompatibilidade com tarefas antigas de peça única.
+ * Utilitários para suportar múltiplas peças separadas (com tipo e cor específicos da peça)
+ * dentro de uma mesma tarefa, com retrocompatibilidade total.
  */
 
 export function createEmptyGarmentItem() {
@@ -8,6 +8,9 @@ export function createEmptyGarmentItem() {
     id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     garmentTypeId: '',
     garmentTypeName: '',
+    subtypeName: '',
+    colorName: '',
+    colorHex: '',
     procedures: [],
     durationMinutes: 0,
   };
@@ -25,13 +28,15 @@ export function normalizeTaskItems(task) {
         id: item.id || `item-${idx + 1}`,
         garmentTypeId: item.garmentTypeId || '',
         garmentTypeName: item.garmentTypeName || 'Peça',
+        subtypeName: item.subtypeName || '',
+        colorName: item.colorName || '',
+        colorHex: item.colorHex || '',
         procedures,
         durationMinutes,
       };
     });
   }
 
-  // Fallback para tarefas antigas com apenas 1 peça na raiz
   const procedures =
     Array.isArray(task?.procedures) && task.procedures.length > 0
       ? task.procedures
@@ -50,10 +55,29 @@ export function normalizeTaskItems(task) {
       id: 'item-1',
       garmentTypeId: task?.garmentTypeId || '',
       garmentTypeName: task?.garmentTypeName || task?.garment || 'Peça',
+      subtypeName: task?.subtypeName || '',
+      colorName: task?.colorName || '',
+      colorHex: task?.colorHex || '',
       procedures,
       durationMinutes: Number(task?.durationMinutes) || 0,
     },
   ];
+}
+
+/**
+ * Monta o nome natural da peça:
+ * - Paletó Chanel Azul petróleo (nome + tipo + cor)
+ * - Camiseta Azul (nome + cor, sem tipo)
+ * - Camiseta Estampada (nome + tipo, sem cor)
+ */
+export function formatGarmentLabel(item) {
+  if (!item) return 'Peça';
+  const parts = [
+    item.garmentTypeName?.trim(),
+    item.subtypeName?.trim(),
+    item.colorName?.trim(),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : 'Peça';
 }
 
 export function summarizeTaskItems(items = []) {
@@ -67,6 +91,9 @@ export function summarizeTaskItems(items = []) {
       id: item.id,
       garmentTypeId: item.garmentTypeId,
       garmentTypeName: item.garmentTypeName,
+      subtypeName: item.subtypeName || '',
+      colorName: item.colorName || '',
+      colorHex: item.colorHex || '',
       procedures,
       durationMinutes,
     };
@@ -78,10 +105,11 @@ export function summarizeTaskItems(items = []) {
   );
   const allProcedures = cleanItems.flatMap((item) => item.procedures);
   const firstItem = cleanItems[0];
+  const firstLabel = formatGarmentLabel(firstItem);
   const garmentSummary =
     cleanItems.length > 1
-      ? `${firstItem?.garmentTypeName || 'Peça'} +${cleanItems.length - 1}`
-      : firstItem?.garmentTypeName || 'Peça';
+      ? `${firstLabel} +${cleanItems.length - 1}`
+      : firstLabel;
 
   return {
     items: cleanItems,

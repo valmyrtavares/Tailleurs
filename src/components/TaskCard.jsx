@@ -1,7 +1,7 @@
 import { Clock, AlertTriangle, Camera, Ban, Layers } from 'lucide-react';
 import { PRIORITY_CONFIG, STATUS_CONFIG } from '../constants/workflow';
 import { formatDuration } from '../utils/queueScheduler';
-import { normalizeTaskItems } from '../utils/taskItems';
+import { formatGarmentLabel, normalizeTaskItems } from '../utils/taskItems';
 
 function getSingleItemTitle(item) {
   if (Array.isArray(item.procedures) && item.procedures.length > 0) {
@@ -62,7 +62,7 @@ export default function TaskCard({ task, onSelect }) {
               {items.length} peças
             </span>
             <p className="truncate text-xs font-semibold text-slate-900">
-              {items.map((it) => it.garmentTypeName).join(' · ')}
+              {items.map((it) => formatGarmentLabel(it)).join(' · ')}
             </p>
           </div>
         ) : (
@@ -72,7 +72,7 @@ export default function TaskCard({ task, onSelect }) {
             </h3>
             {items[0]?.garmentTypeName && (
               <p className="truncate text-[11px] font-medium text-slate-600">
-                {items[0].garmentTypeName}
+                {formatGarmentLabel(items[0])}
               </p>
             )}
           </>

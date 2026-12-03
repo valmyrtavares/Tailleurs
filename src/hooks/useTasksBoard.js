@@ -22,10 +22,12 @@ import {
   uploadTaskImageFirebase,
 } from '../services/firebase';
 import { compressImageFile } from '../utils/imageCompressor';
+import { subscribeToGarmentColors } from '../services/adminFirebase';
 
 export function useTasksBoard(user) {
   const [tasks, setTasks] = useState([]);
   const [garmentTypes, setGarmentTypes] = useState([]);
+  const [garmentColors, setGarmentColors] = useState([]);
   const [activityLogs, setActivityLogs] = useState([]);
   const [syncState, setSyncState] = useState(
     isFirebaseConfigured ? 'connecting' : 'error'
@@ -60,6 +62,11 @@ export function useTasksBoard(user) {
       () => {}
     );
 
+    const unsubColors = subscribeToGarmentColors(
+      (remoteColors) => setGarmentColors(remoteColors),
+      () => {}
+    );
+
     const unsubLogs = subscribeToActivityLogs(
       (remoteLogs) => setActivityLogs(remoteLogs),
       () => {}
@@ -68,6 +75,7 @@ export function useTasksBoard(user) {
     return () => {
       unsubTasks();
       unsubGarments();
+      unsubColors();
       unsubLogs();
     };
   }, [user]);
@@ -413,6 +421,7 @@ export function useTasksBoard(user) {
   return {
     tasks,
     garmentTypes,
+    garmentColors,
     activityLogs,
     syncState,
     syncError,

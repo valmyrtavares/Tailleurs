@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Scissors,
   Cloud,
@@ -8,6 +8,7 @@ import {
   Plus,
   LogOut,
   History,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   STATUS_CONFIG,
@@ -24,12 +25,14 @@ import TaskDetailModal from './components/TaskDetailModal';
 import NewTaskModal from './components/NewTaskModal';
 import EditTaskModal from './components/EditTaskModal';
 import ActivityLogModal from './components/ActivityLogModal';
+import AdminPage from './components/admin/AdminPage';
 
 export default function App() {
   const { user, authLoading, login, register, logout } = useAuth();
   const {
     tasks,
     garmentTypes,
+    garmentColors,
     activityLogs,
     syncState,
     syncError,
@@ -42,11 +45,25 @@ export default function App() {
     reviewPriority,
   } = useTasksBoard(user);
 
+  const [pathname, setPathname] = useState(() => window.location.pathname);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  function navigateTo(path) {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setPathname(path);
+  }
 
   const allScheduledDays = useMemo(() => scheduleTasksByDay(tasks), [tasks]);
 
@@ -88,6 +105,15 @@ export default function App() {
 
   if (!user) {
     return <LoginScreen onLogin={login} onRegister={register} />;
+  }
+
+  if (pathname.startsWith('/admin')) {
+    return (
+      <AdminPage
+        garmentTypes={garmentTypes}
+        onBack={() => navigateTo('/')}
+      />
+    );
   }
 
   return (
@@ -137,6 +163,16 @@ export default function App() {
               >
                 <History className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Histórico</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo('/admin')}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                title="Abrir painel Admin"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Admin</span>
               </button>
 
               <button

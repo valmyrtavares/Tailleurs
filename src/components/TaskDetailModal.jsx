@@ -17,7 +17,7 @@ import {
   canReviewPriority,
 } from '../constants/workflow';
 import { formatDuration, formatTimestamp } from '../utils/queueScheduler';
-import { normalizeTaskItems } from '../utils/taskItems';
+import { formatGarmentLabel, normalizeTaskItems } from '../utils/taskItems';
 import PriorityApprovalBanner from './PriorityApprovalBanner';
 import TaskQueueOrderControl from './TaskQueueOrderControl';
 import TaskStatusControls from './TaskStatusControls';
@@ -62,7 +62,7 @@ export default function TaskDetailModal({
   const headerTitle =
     items.length > 1
       ? `${items.length} peças neste pedido`
-      : items[0]?.garmentTypeName || 'Detalhes da tarefa';
+      : formatGarmentLabel(items[0]);
 
   async function handleConfirmDelete() {
     if (deleting) return;
@@ -203,9 +203,16 @@ export default function TaskDetailModal({
                         Peça {idx + 1}
                       </span>
                     )}
-                    <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
+                    {item.colorHex ? (
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
+                        style={{ backgroundColor: item.colorHex }}
+                      />
+                    ) : (
+                      <Shirt className="h-4 w-4 shrink-0 text-slate-500" />
+                    )}
                     <span className="truncate text-sm font-bold text-slate-900">
-                      {item.garmentTypeName}
+                      {formatGarmentLabel(item)}
                     </span>
                   </div>
                   <span className="shrink-0 font-mono text-xs font-semibold text-slate-600">

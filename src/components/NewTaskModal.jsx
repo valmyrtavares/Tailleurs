@@ -17,6 +17,7 @@ import { MAX_NOTE_LENGTH } from './TaskNotesSection';
 export default function NewTaskModal({
   isOpen,
   garmentTypes,
+  garmentColors = [],
   currentUser,
   onClose,
   onSubmit,
@@ -172,6 +173,7 @@ export default function NewTaskModal({
             items={items}
             activeIndex={activeIndex}
             garmentTypes={garmentTypes}
+            garmentColors={garmentColors}
             onChangeItems={setItems}
             onChangeActiveIndex={setActiveIndex}
             onErrorClear={() => setError('')}
